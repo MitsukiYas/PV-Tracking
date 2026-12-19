@@ -1,0 +1,36 @@
+ontime,offtime,acktime,name,type,status,text,userack,group,value,bkcolor,color
+1797221066581,1797221067581,1797221114790,ALM_08_HIGH_WIND,high,NF,High Wind Protection Active (≥ 14 m/s 3 s or ≥ 18 m/s gust),,Wind,,#d97706,#ffffff
+1797221066408,1797221068582,0,ALM_10_CMD_REJECTED,info,NF,Operator Command Rejected by PLC Interlock,,Operator,512,#475569,#ffffff
+1797220972885,1797221047157,0,ALM_06_PLANT_COMM,highhigh,NF,Plant (Simulink) Communication Loss (HB ≥ 3 s),,Comms,160,#dc2626,#ffffff
+1797220968720,1797221047157,0,ALM_08_HIGH_WIND,high,NF,High Wind Protection Active (≥ 14 m/s 3 s or ≥ 18 m/s gust),,Wind,128,#d97706,#ffffff
+1797220831659,1797220904754,0,ALM_06_PLANT_COMM,highhigh,NF,Plant (Simulink) Communication Loss (HB ≥ 3 s),,Comms,672,#dc2626,#ffffff
+1797220826659,1797220926781,1797220828085,ALM_08_HIGH_WIND,high,NF,High Wind Protection Active (≥ 14 m/s 3 s or ≥ 18 m/s gust),,Wind,640,#d97706,#ffffff
+1797220826533,1797220904754,0,ALM_10_CMD_REJECTED,info,NF,Operator Command Rejected by PLC Interlock,,Operator,640,#475569,#ffffff
+1797220720496,1797220780603,0,ALM_06_PLANT_COMM,highhigh,NF,Plant (Simulink) Communication Loss (HB ≥ 3 s),,Comms,32,#dc2626,#ffffff
+1797220714494,1797220716494,0,ALM_08_HIGH_WIND,high,NF,High Wind Protection Active (≥ 14 m/s 3 s or ≥ 18 m/s gust),,Wind,128,#d97706,#ffffff
+1797220700492,1797220702492,0,ALM_08_HIGH_WIND,high,NF,High Wind Protection Active (≥ 14 m/s 3 s or ≥ 18 m/s gust),,Wind,384,#d97706,#ffffff
+1797220632954,1797220667276,0,ALM_08_HIGH_WIND,high,NF,High Wind Protection Active (≥ 14 m/s 3 s or ≥ 18 m/s gust),,Wind,128,#d97706,#ffffff
+1797220586277,1797220630876,0,ALM_06_PLANT_COMM,highhigh,NF,Plant (Simulink) Communication Loss (HB ≥ 3 s),,Comms,32,#dc2626,#ffffff
+1797220580276,1797220582276,0,ALM_08_HIGH_WIND,high,NF,High Wind Protection Active (≥ 14 m/s 3 s or ≥ 18 m/s gust),,Wind,128,#d97706,#ffffff
+1797220567272,1797220568272,0,ALM_08_HIGH_WIND,high,NF,High Wind Protection Active (≥ 14 m/s 3 s or ≥ 18 m/s gust),,Wind,640,#d97706,#ffffff
+1797220564271,1797220565272,0,ALM_08_HIGH_WIND,high,NF,High Wind Protection Active (≥ 14 m/s 3 s or ≥ 18 m/s gust),,Wind,384,#d97706,#ffffff
+1797220496556,1797220531566,0,ALM_08_HIGH_WIND,high,NF,High Wind Protection Active (≥ 14 m/s 3 s or ≥ 18 m/s gust),,Wind,128,#d97706,#ffffff
+1797220378406,1797220494556,0,ALM_06_PLANT_COMM,highhigh,NF,Plant (Simulink) Communication Loss (HB ≥ 3 s),,Comms,32,#dc2626,#ffffff
+1797220352393,1797220353394,0,ALM_08_HIGH_WIND,high,NF,High Wind Protection Active (≥ 14 m/s 3 s or ≥ 18 m/s gust),,Wind,640,#d97706,#ffffff
+1797220352220,1797220354394,0,ALM_10_CMD_REJECTED,info,NF,Operator Command Rejected by PLC Interlock,,Operator,512,#475569,#ffffff
+1797220348390,1797220349391,0,ALM_08_HIGH_WIND,high,NF,High Wind Protection Active (≥ 14 m/s 3 s or ≥ 18 m/s gust),,Wind,384,#d97706,#ffffff
+1797220324987,1797220327098,0,ALM_07_WIND_OOR,high,NF,Anemometer Fault (OOR) — Fail-Safe Wind Stow Active,,Wind,64,#d97706,#ffffff
+1797220271910,1797220308094,0,ALM_08_HIGH_WIND,high,NF,High Wind Protection Active (≥ 14 m/s 3 s or ≥ 18 m/s gust),,Wind,128,#d97706,#ffffff
+1797220230024,1797220269051,0,ALM_06_PLANT_COMM,highhigh,NF,Plant (Simulink) Communication Loss (HB ≥ 3 s),,Comms,32,#dc2626,#ffffff
+1797220121900,1797220180125,0,ALM_06_PLANT_COMM,highhigh,NF,Plant (Simulink) Communication Loss (HB ≥ 3 s),,Comms,32,#dc2626,#ffffff
+1797220071848,1797220072848,0,ALM_06_PLANT_COMM,highhigh,NF,Plant (Simulink) Communication Loss (HB ≥ 3 s),,Comms,32,#dc2626,#ffffff
+1797220039722,1797220066846,0,ALM_06_PLANT_COMM,highhigh,NF,Plant (Simulink) Communication Loss (HB ≥ 3 s),,Comms,32,#dc2626,#ffffff
+1797219302650,1797219325014,0,ALM_06_PLANT_COMM,highhigh,NF,Plant (Simulink) Communication Loss (HB ≥ 3 s),,Comms,32,#dc2626,#ffffff
+1797219170523,1797219178528,0,ALM_06_PLANT_COMM,highhigh,NF,Plant (Simulink) Communication Loss (HB ≥ 3 s),,Comms,32,#dc2626,#ffffff
+1797217697901,1797217714904,0,ALM_06_PLANT_COMM,highhigh,NF,Plant (Simulink) Communication Loss (HB ≥ 3 s),,Comms,32,#dc2626,#ffffff
+1797217611626,1797217688898,0,ALM_06_PLANT_COMM,highhigh,NF,Plant (Simulink) Communication Loss (HB ≥ 3 s),,Comms,160,#dc2626,#ffffff
+1797217542517,1797217578586,0,ALM_06_PLANT_COMM,highhigh,NF,Plant (Simulink) Communication Loss (HB ≥ 3 s),,Comms,160,#dc2626,#ffffff
+1797217511468,1797217512468,0,ALM_06_PLANT_COMM,highhigh,NF,Plant (Simulink) Communication Loss (HB ≥ 3 s),,Comms,160,#dc2626,#ffffff
+1797217005992,1797217504460,0,ALM_06_PLANT_COMM,highhigh,NF,Plant (Simulink) Communication Loss (HB ≥ 3 s),,Comms,160,#dc2626,#ffffff
+1797217000838,1797217666717,1797217002188,ALM_08_HIGH_WIND,high,NF,High Wind Protection Active (≥ 14 m/s 3 s or ≥ 18 m/s gust),,Wind,128,#d97706,#ffffff
+1797216952738,1797216992960,0,ALM_06_PLANT_COMM,highhigh,NF,Plant (Simulink) Communication Loss (HB ≥ 3 s),,Comms,32,#dc2626,#ffffff

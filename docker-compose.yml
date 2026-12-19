@@ -1,0 +1,32 @@
+services:
+  openplc:
+    image: ghcr.io/autonomy-logic/openplc-runtime:latest
+    container_name: fv-openplc-runtime
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8443:8443"   # OpenPLC Editor v4 / openplc-cli HTTPS REST API
+      - "127.0.0.1:502:502"     # Modbus TCP server (local-only, unauthenticated)
+    cap_add:
+      - SYS_NICE
+      - SYS_RESOURCE
+    volumes:
+      - openplc-runtime-data:/var/run/runtime
+
+  fuxa:
+    build:
+      context: ./scada
+      dockerfile: Dockerfile.fuxa
+    image: fv-fuxa-scada:local
+    container_name: fv-fuxa-scada
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8081:1881"   # FUXA SCADA Web UI (host 8081 -> container 1881; avoids Windows excluded port 1881)
+    volumes:
+      - ./scada/fuxa_appdata:/usr/src/app/FUXA/server/_appdata
+      - ./scada/fuxa_db:/usr/src/app/FUXA/server/_db
+      - ./scada/fuxa_logs:/usr/src/app/FUXA/server/_logs
+    depends_on:
+      - openplc
+
+volumes:
+  openplc-runtime-data:

@@ -1,0 +1,28 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ipynb_checkpoints/
+
+# MATLAB / Simulink generated files
+slprj/
+**/slprj/
+*.slxc
+*.autosave
+*.asv
+*.mex*
+
+# OpenPLC build artifacts
+plc/*/build/
+
+# Local runtime / SCADA transient logs & databases
+scada/fuxa_logs/
+scada/fuxa_db/
+scada/fuxa_appdata/
+*.log
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/

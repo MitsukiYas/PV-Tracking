@@ -1,0 +1,62 @@
+{
+  "ft01": {
+    "passed": true,
+    "gust_detect_s": 0.0,
+    "opposing_stow_time_s": 100.0,
+    "anti_chatter_all_state3": true,
+    "dwell_rem_at_150s": 432,
+    "dwell_exit_sim_s": 601.6
+  },
+  "ft02": {
+    "passed": true,
+    "trip_sim_s": 2.09,
+    "alarms_at_trip": 1,
+    "reset_reject_code_while_active": 5,
+    "recovered_state": 2
+  },
+  "ft03": {
+    "passed": true,
+    "frozen_trip_s": 5.23,
+    "frozen_alarms": 4,
+    "incl_oor_trip_s": 0.27,
+    "ema_preserved_deg": 1.53,
+    "wind_oor_trip_s": 0.49,
+    "wind_oor_alarms": 64
+  },
+  "ft04": {
+    "passed": true,
+    "state": 5,
+    "cmd": 0.0,
+    "alarms": 16,
+    "detect_wall_ms": 66.9
+  },
+  "ft05": {
+    "passed": true,
+    "plant_hb_trip_s": 3.05,
+    "scada_warn_s": 6.89,
+    "state_during_scada_loss": 2,
+    "autonomous_wind_stow_without_scada": true,
+    "scada_auto_recovered": true
+  },
+  "ft06": {
+    "passed": true,
+    "goto_70_reject_code": 1,
+    "goto_70_target_deg": 1.53,
+    "manual_in_wind_reject_code": 2,
+    "state_stayed_wind": 3
+  },
+  "ft07": {
+    "passed": true,
+    "booted_in_start": true,
+    "max_cmd_during_start": 0.0,
+    "resumed_tracking_wall_s": 2.0
+  },
+  "ft08": {
+    "passed": true,
+    "entered_wind_first": true,
+    "fault_override_s": 2.33,
+    "alarms_at_dual_trip": 129,
+    "cmd_at_trip": 0.0
+  },
+  "all_passed": true
+}

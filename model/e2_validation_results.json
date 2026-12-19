@@ -1,0 +1,21 @@
+{
+  "t_sweep_110_s": 216.735,
+  "avg_speed_calm_dps": 0.507532239832053,
+  "spd_calm_hand_dps": 0.507522661629519,
+  "I_calm_mean_A": 1.3200605962604814,
+  "E_sweep_Wh": 1.9517405084919695,
+  "T_wind_18_sim_Nm": 5366.21900298212,
+  "T_wind_18_hand_Nm": 5366.21900298212,
+  "I_peak_opp_sim_A": 7.2560619644973121,
+  "I_peak_hand_A": 7.1044028534278185,
+  "t_stow_opp_s": 117.5,
+  "t_stow_aid_s": 108.16,
+  "hold_stow_drift_deg": 0.28621125878355735,
+  "hold_max_drift_deg": 0.4685225067450034,
+  "hold_p2p_deg": 0.9080896615997176,
+  "hold_hand_drift_deg": 0.3846211030471105,
+  "I_pre_jam_A": 1.1986767681293529,
+  "I_post_jam_A": 16,
+  "incl_err_mean_deg": 0.025416569459080961,
+  "incl_err_std_deg": 0.05166657070951914
+}

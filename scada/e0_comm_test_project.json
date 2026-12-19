@@ -1,0 +1,38 @@
+{
+  "version": "1.00",
+  "server": {
+    "id": "0",
+    "name": "FUXA Server",
+    "type": "FuxaServer",
+    "property": {},
+    "polling": 500
+  },
+  "devices": {
+    "d_openplc": {
+      "id": "d_openplc",
+      "name": "OpenPLC_v4",
+      "enabled": true,
+      "type": "ModbusTCP",
+      "polling": 200,
+      "property": {
+        "address": "openplc:502",
+        "slaveid": 1,
+        "timeout": 2000,
+        "delay": 10,
+        "connectionOption": "TcpPort"
+      },
+      "tags": {
+        "t_btn_in":        {"id": "t_btn_in",        "name": "btn_in",        "type": "Bool",  "memaddress": "000000", "address": "1"},
+        "t_light_out":     {"id": "t_light_out",     "name": "light_out",     "type": "Bool",  "memaddress": "000000", "address": "2"},
+        "t_sim_in":        {"id": "t_sim_in",        "name": "sim_in",        "type": "Int16", "memaddress": "400000", "address": "17"},
+        "t_plc_out":       {"id": "t_plc_out",       "name": "plc_out",       "type": "Int16", "memaddress": "400000", "address": "18"},
+        "t_scada_cmd":     {"id": "t_scada_cmd",     "name": "scada_cmd",     "type": "Int16", "memaddress": "400000", "address": "19"},
+        "t_cmd_to_sim":    {"id": "t_cmd_to_sim",    "name": "cmd_to_sim",    "type": "Int16", "memaddress": "400000", "address": "20"},
+        "t_plc_heartbeat": {"id": "t_plc_heartbeat", "name": "plc_heartbeat", "type": "Int16", "memaddress": "400000", "address": "21"}
+      }
+    }
+  },
+  "hmi": {"views": []},
+  "recipes": [],
+  "ar": {"enabled": false, "markers": []}
+}

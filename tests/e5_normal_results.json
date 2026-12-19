@@ -1,0 +1,45 @@
+{
+  "nt1_flat_mar20": {
+    "label": "NT-01 Flat Mar 20",
+    "rms_err_deg": 0.6836,
+    "max_err_deg": 3.1747,
+    "starts": 91,
+    "energy_Wh": 4.465,
+    "night_end_deg": -0.153,
+    "wall_s": 173.3
+  },
+  "nt2_slope_mar20": {
+    "label": "NT-02 Sloped +10 deg Mar 20",
+    "rms_err_deg": 0.6294,
+    "max_err_deg": 4.048,
+    "starts": 86,
+    "energy_Wh": 4.837,
+    "night_end_deg": -0.165,
+    "wall_s": 171.0
+  },
+  "nt3a_jun21": {
+    "label": "NT-03a Winter Jun 21 (+10 deg)",
+    "rms_err_deg": 0.6299,
+    "max_err_deg": 4.5233,
+    "starts": 86,
+    "energy_Wh": 4.869,
+    "night_end_deg": -0.234,
+    "wall_s": 171.7
+  },
+  "nt3b_dec21": {
+    "label": "NT-03b Summer Dec 21 (+10 deg)",
+    "rms_err_deg": 0.6293,
+    "max_err_deg": 4.0065,
+    "starts": 86,
+    "energy_Wh": 4.864,
+    "night_end_deg": -0.232,
+    "wall_s": 173.6
+  },
+  "nt4_pacing": {},
+  "nt5_manual": {
+    "manual_reached_deg": 25.72,
+    "state_in_manual": 4,
+    "cmd_after_stop": 0.0,
+    "state_after_auto": 2
+  }
+}

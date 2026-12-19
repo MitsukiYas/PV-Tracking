@@ -1,0 +1,13 @@
+{
+  "sim_duration_s": 20,
+  "start_angle_deg": -35,
+  "end_angle_1x_deg": -28.531,
+  "end_angle_5x_deg": -30.357,
+  "plc_state_1x": 2,
+  "plc_state_5x": 2,
+  "wall_1x_s": 29.35,
+  "wall_5x_s": 9.51,
+  "rms_diff_deg": 0.4875,
+  "max_diff_deg": 1.8266,
+  "passed": true
+}
