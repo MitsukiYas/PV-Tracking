@@ -19,113 +19,77 @@ OUT.mkdir(parents=True, exist_ok=True)
 
 
 def make_architecture_and_plc_photo():
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(15.5, 6.8), dpi=180)
+    fig, (left, right) = plt.subplots(1, 2, figsize=(16, 7.6), dpi=170)
     fig.patch.set_facecolor("#ffffff")
+    for ax, title in [(left, "How the parts connect (simulation only)"), (right, "PLC states")]:
+        ax.set_xlim(0, 10); ax.set_ylim(0, 10); ax.axis("off")
+        ax.set_title(title, fontsize=14, fontweight="bold", pad=8, color="#0f172a")
 
-    # --- Left panel: 3-Tier Closed-Loop SiL Architecture ---
-    ax1.set_xlim(0, 10); ax1.set_ylim(0, 10); ax1.axis("off")
-    ax1.set_title("3-Tier Software-in-the-Loop (SiL) Architecture & Modbus Contract", fontsize=12, fontweight="bold", pad=10, color="#0f172a")
+    def box(ax, x, y, w, h, title, body, fill, edge, dashed=False):
+        ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0,rounding_size=0.18", fc=fill, ec=edge,
+                                    lw=1.8, ls="--" if dashed else "-"))
+        ax.text(x + w / 2, y + h - 0.2, title, ha="center", va="top", fontsize=11, fontweight="bold", color=edge)
+        ax.text(x + w / 2, y + h - 0.66, body, ha="center", va="top", fontsize=9.3, color="#1e293b", linespacing=1.4)
 
-    def box(ax, x, y, w, h, title, body, fc, ec, tc="#0f172a"):
-        p = FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0.15,rounding_size=0.22", fc=fc, ec=ec, lw=2.0)
-        ax.add_patch(p)
-        ax.text(x + w/2, y + h - 0.38, title, ha="center", va="top", fontsize=9.5, fontweight="bold", color=tc)
-        ax.text(x + w/2, y + h - 0.85, body, ha="center", va="top", fontsize=8.0, color="#1e293b", linespacing=1.35)
+    def arrow(ax, start, end, label="", at=None, color="#334155", dashed=False):
+        ax.add_patch(FancyArrowPatch(start, end, arrowstyle="-|>,head_length=6,head_width=3.5", lw=1.7, color=color,
+                                     shrinkA=0, shrinkB=0, ls="--" if dashed else "-"))
+        if label:
+            ax.text(*at, label, ha="center", va="center", fontsize=8.8, color=color, linespacing=1.25,
+                    bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none"))
 
-    box(ax1, 0.4, 7.3, 9.2, 2.1, "1. Solar Geometry & Backtracking Engine (Python · pvlib 0.16.1)",
-        "NREL SPA validated vs. NOAA (0.0038° MAE) · Yura/Arequipa (-16.27°, +10° slope, GCR=0.40)\n"
-        "Anderson & Mikofski (2020) sloped backtracking · 0.0% shading · 1-min PLC tables (1440 pts/day, 0.0055° max err)",
-        "#eff6ff", "#2563eb", "#1d4ed8")
+    # --- Left: parts and data flow ---
+    box(left, 0.3, 7.9, 9.4, 1.7, "Target angles (Python, pvlib)",
+        "Sun position and backtracking adapted to the slope, 1-minute tables for 4 days of the year\n"
+        "Hypothetical site: Arequipa climate with an assumed 10° slope", "#eff6ff", "#1d4ed8")
+    box(left, 0.3, 3.75, 3.7, 3.0, "Tracker model",
+        "24 V motor, worm gear with\n0.40° backlash, 28 modules,\nwind, sensors and faults\n\n"
+        "Python: 24-hour and fault tests\nSimulink: test NT-04", "#f0fdf4", "#15803d")
+    box(left, 6.0, 3.75, 3.7, 3.0, "PLC (OpenPLC, 50 ms scan)",
+        "State machine\nMotor control\nWind and fault protection\nChecks every operator command\n\n"
+        "All the protections are here", "#fefce8", "#a16207")
+    box(left, 6.0, 0.4, 3.7, 2.2, "SCADA (FUXA)",
+        "Overview, operation and trends\n10 alarms with acknowledgement\nCSV export", "#fff7ed", "#c2410c")
+    box(left, 0.3, 0.4, 3.7, 2.2, "Controller electronics",
+        "Written specification only\nNo schematic, PCB or prototype", "#f8fafc", "#64748b", dashed=True)
+    arrow(left, (7.85, 7.9), (7.85, 6.75), "angle tables", (7.85, 7.33), "#1d4ed8")
+    arrow(left, (4.0, 5.85), (6.0, 5.85), "angle, wind,\ncurrent, limits", (5.0, 6.35), "#15803d")
+    arrow(left, (6.0, 4.6), (4.0, 4.6), "motor\ncommand", (5.0, 4.1), "#a16207")
+    arrow(left, (7.1, 2.6), (7.1, 3.75), "commands", (6.75, 3.17), "#c2410c")
+    arrow(left, (8.6, 3.75), (8.6, 2.6), "state, alarms", (8.75, 3.17), "#a16207")
+    arrow(left, (2.15, 2.6), (2.15, 3.75), "future link to a real tracker", (2.15, 3.17), "#64748b", dashed=True)
+    left.text(5.0, 0.02, "Links between tracker, PLC and SCADA: Modbus TCP, local only", ha="center", fontsize=9, color="#475569")
 
-    box(ax1, 0.25, 3.8, 4.05, 2.5, "2. Dynamic Plant (Simulink R2026a)",
-        "tracker_plant.slx & solar_tracker_sil.slx\n"
-        "• 24 V / 200 W DC motor (I_lim=16 A)\n"
-        "• Worm drive 27,000:1 (0.40° backlash)\n"
-        "• 28-mod row J=420 kg·m² + Wind torque\n"
-        "• Noisy sensors + fault switches",
-        "#f0fdf4", "#16a34a", "#15803d")
-
-    box(ax1, 5.70, 3.8, 4.05, 2.5, "3. Virtual PLC (OpenPLC v4 · Docker)",
-        "IEC 61131-3 ST · T#50ms (20 Hz)\n"
-        "• 6-State Machine + strict safety priority\n"
-        "• Lead-step deadband (1.20° / 0.75°)\n"
-        "• Wind hysteresis (14/11/18 m/s, 600 s)\n"
-        "• Wall vs. Sim-clock watchdogs",
-        "#fefce8", "#ca8a04", "#a16207")
-
-    box(ax1, 0.25, 0.5, 4.05, 2.2, "Phase E6.1 Hardware TCU (WIP)",
-        "Specification Defined (Spec Only)\n"
-        "• 24 V/16 A H-Bridge + 5 mΩ shunt\n"
-        "• MEMS incl. + 4–20 mA wind + NC limits\n"
-        "• Isolated RS-485 (2.5 kVrms) · KiCad TBD",
-        "#f8fafc", "#94a3b8", "#475569")
-
-    box(ax1, 5.70, 0.5, 4.05, 2.2, "4. SCADA Supervision (FUXA · Docker)",
-        "ISA-101 UI (http://127.0.0.1:8081)\n"
-        "• Overview, Operation/Config, Trends\n"
-        "• 10 bitmask alarms + 1 s HB script\n"
-        "• Automated CSV history export",
-        "#fff7ed", "#ea580c", "#c2410c")
-
-    # Arrows
-    def arrow(ax, x1, y1, x2, y2, lbl="", lx=0, ly=0, ls="-", col="#334155"):
-        a = FancyArrowPatch((x1, y1), (x2, y2), arrowstyle="-|>,head_length=6,head_width=3.5",
-                            lw=1.6, linestyle=ls, color=col)
-        ax.add_patch(a)
-        if lbl:
-            ax.text(lx, ly, lbl, ha="center", va="center", fontsize=7.5, fontweight="bold",
-                    color=col, bbox=dict(boxstyle="round,pad=0.18", fc="white", ec="none", alpha=0.9))
-
-    arrow(ax1, 7.72, 7.3, 7.72, 6.3, "Embedded ST Tables", 7.72, 6.82, col="#1d4ed8")
-    arrow(ax1, 4.35, 5.45, 5.65, 5.45, "%MW0..8\nSensors", 5.0, 5.92, col="#15803d")
-    arrow(ax1, 5.65, 4.55, 4.35, 4.55, "%MW20..26\nCmd/State", 5.0, 4.05, col="#a16207")
-    arrow(ax1, 7.30, 2.7, 7.30, 3.8, "%MW10..19\nCmd/Cfg/HB", 6.25, 3.25, col="#c2410c")
-    arrow(ax1, 8.15, 3.8, 8.15, 2.7, "%MW20..36\nTelemetry", 9.15, 3.25, col="#a16207")
-    arrow(ax1, 2.28, 2.7, 2.28, 3.8, "Future HW\nReplacement", 2.28, 3.25, ls="--", col="#64748b")
-
-    # --- Right panel: PLC 6-State Machine & Priority Hierarchy ---
-    ax2.set_xlim(0, 10); ax2.set_ylim(0, 10); ax2.axis("off")
-    ax2.set_title("OpenPLC v4 6-State Machine & Safety Priority Hierarchy", fontsize=12, fontweight="bold", pad=10, color="#0f172a")
-
-    states = {
-        "FAULT":  (5.5, 7.6, 4.0, 1.7, "5: FAULT (Priority 1 — Latching)",
-                   "u_cmd = 0 IMMEDIATELY (1 scan)\nOvercurrent (2 s), Incl OOR/Frozen,\nHard Limits (±60°), Plant HB (3 s)", "#fef2f2", "#dc2626", "#b91c1c"),
-        "WIND":   (0.5, 7.6, 4.2, 1.7, "3: WIND_PROTECTION (Priority 2)",
-                   "Overrides TRACKING, NIGHT & MANUAL\n≥14 m/s (3 s) | ≥18 m/s gust | Wind OOR\nStow 0° · Exit <11 m/s for 600 s", "#fffbeb", "#d97706", "#b45309"),
-        "START":  (3.0, 5.0, 4.0, 1.5, "0: START (Priority 3 — Boot Check)",
-                   "u_cmd = 0 · 2.0 s wall-clock self-check\nSensors OK + Limits OK + Plant HB OK", "#f1f5f9", "#475569", "#334155"),
-        "NIGHT":  (0.5, 2.4, 2.7, 1.6, "1: NIGHT",
-                   "elev < 2.0°\nRest stow 0.0°\nMotor de-energized", "#eef2ff", "#4f46e5", "#3730a3"),
-        "TRACK":  (3.65, 2.4, 2.7, 1.6, "2: TRACKING",
-                   "elev ≥ 2.0° (AUTO)\nSloped BT 1-min tbl\nLead-step 1.2°/0.75°", "#f0fdf4", "#16a34a", "#15803d"),
-        "MANUAL": (6.8, 2.4, 2.7, 1.6, "4: MANUAL",
-                   "Operator GOTO/STOP\nPLC clamped ±55°\nBlocked by Wind/Fault", "#faf5ff", "#9333ea", "#7e22ce"),
-    }
-    for k, (x, y, w, h, t, b, fc, ec, tc) in states.items():
-        box(ax2, x, y, w, h, t, b, fc, ec, tc)
-
-    arrow(ax2, 4.7, 8.45, 5.5, 8.45, "Crit Fault", 5.1, 8.85, col="#dc2626")
-    arrow(ax2, 7.5, 7.6, 6.2, 6.5, "Cleared +\nFAULT_RESET", 7.85, 7.0, col="#b91c1c")
-    arrow(ax2, 3.8, 6.5, 2.6, 7.6, "Wind High", 2.5, 7.0, col="#d97706")
-    arrow(ax2, 3.6, 5.0, 1.85, 4.0, "Night", 2.2, 4.55, col="#4f46e5")
-    arrow(ax2, 5.0, 5.0, 5.0, 4.0, "Day", 5.35, 4.55, col="#16a34a")
-    arrow(ax2, 3.2, 3.35, 3.65, 3.35, "", 0, 0, col="#16a34a")
-    arrow(ax2, 3.65, 2.95, 3.2, 2.95, "", 0, 0, col="#4f46e5")
-    arrow(ax2, 6.35, 3.35, 6.8, 3.35, "", 0, 0, col="#9333ea")
-    arrow(ax2, 6.8, 2.95, 6.35, 2.95, "", 0, 0, col="#16a34a")
-
-    # Autonomy banner at bottom
-    p_bot = FancyBboxPatch((0.5, 0.45), 9.0, 1.25, boxstyle="round,pad=0.12,rounding_size=0.18",
-                           fc="#ecfeff", ec="#0891b2", lw=1.6)
-    ax2.add_patch(p_bot)
-    ax2.text(5.0, 1.07,
-             "Safety Autonomy Guarantee (Verified in FT-05, FT-07, FT-08):\n"
-             "• If FUXA SCADA stops (≥5 s) → Warning bit 8 only; PLC keeps tracking & autonomous stow.\n"
-             "• If OpenPLC restarts mid-day → Boots in START (u=0), 2 s self-check, resumes TRACKING.",
-             ha="center", va="center", fontsize=7.5, color="#155e75", fontweight="bold")
+    # --- Right: states, priority and transitions ---
+    box(right, 0.3, 7.0, 4.1, 2.5, "3  WIND PROTECTION  (priority 2)",
+        "Moves to 0° and waits\nEnters at 14 m/s for 3 s, a gust of 18 m/s,\na wind sensor fault or an operator order",
+        "#fffbeb", "#b45309")
+    box(right, 5.6, 7.0, 4.1, 2.5, "5  FAULT  (priority 1)",
+        "Motor off: jam, inclinometer, limit switch\nor tracker communication lost\n"
+        "On a limit switch: acknowledge, then\nLIMIT ESCAPE at 30% drive, then reset", "#fef2f2", "#b91c1c")
+    box(right, 3.3, 4.75, 3.4, 1.2, "0  START", "Motor off, 2 s of checks", "#f1f5f9", "#334155")
+    right.add_patch(FancyBboxPatch((0.3, 1.0), 9.4, 2.7, boxstyle="round,pad=0,rounding_size=0.18",
+                                   fc="#ffffff", ec="#94a3b8", lw=1.4))
+    right.text(5.0, 3.5, "Normal operation", ha="center", va="top", fontsize=10.5, fontweight="bold", color="#475569")
+    box(right, 0.6, 1.25, 2.4, 1.75, "1  NIGHT", "Sun below 2°\nRow at 0°", "#eef2ff", "#3730a3")
+    box(right, 3.8, 1.25, 2.4, 1.75, "2  TRACKING", "Follows the table\nStarts at 1.20° error\nStops 0.75° ahead", "#f0fdf4", "#15803d")
+    box(right, 7.0, 1.25, 2.4, 1.75, "4  MANUAL", "Operator angle\nwithin ±55°", "#faf5ff", "#7e22ce")
+    arrow(right, (3.0, 2.35), (3.8, 2.35), color="#475569"); arrow(right, (3.8, 1.85), (3.0, 1.85), color="#475569")
+    arrow(right, (6.2, 2.35), (7.0, 2.35), color="#475569"); arrow(right, (7.0, 1.85), (6.2, 1.85), color="#475569")
+    arrow(right, (0.95, 3.7), (0.95, 7.0), "high\nwind", (0.95, 5.35), "#b45309")
+    arrow(right, (2.3, 7.0), (2.3, 3.7), "below 11 m/s\nfor 600 s", (2.3, 5.35), "#475569")
+    arrow(right, (8.9, 3.7), (8.9, 7.0), "critical\nfault", (8.9, 5.35), "#b91c1c")
+    arrow(right, (4.4, 8.9), (5.6, 8.9), "critical\nfault", (5.0, 9.42), "#b91c1c")
+    arrow(right, (5.9, 5.95), (5.9, 7.0), "critical\nfault", (5.4, 6.45), color="#b91c1c")
+    arrow(right, (7.2, 7.0), (6.7, 5.6), "fault cleared\nand reset", (7.75, 6.2), "#475569")
+    arrow(right, (3.8, 5.95), (3.8, 7.0), "high\nwind", (4.25, 6.45), "#b45309")
+    arrow(right, (5.0, 4.75), (5.0, 3.7), "checks OK", (5.0, 4.22), "#475569")
+    right.text(5.0, 0.5, "The PLC keeps tracking and protecting the row if the SCADA stops (test FT-05).\n"
+               "Manual mode can be entered from night or tracking.", ha="center", va="center", fontsize=9, color="#475569",
+               linespacing=1.4)
 
     fig.tight_layout()
-    fig.savefig(OUT / "e3_architecture_and_plc_states.png", dpi=180)
+    fig.savefig(OUT / "e3_architecture_and_plc_states.png", dpi=170)
     plt.close(fig)
 
 
