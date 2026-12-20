@@ -117,7 +117,7 @@ def generate_main_st() -> Path:
     plant_slope_mode    AT %MW8  : INT; (* 0=Flat(0 deg), 1=Sloped(+10 deg)     *)
 
     (* --- Block 2: SCADA -> PLC (FUXA writes ONLY) --- *)
-    scada_cmd_code       AT %MW10 : INT; (* 1=AUTO,2=MAN,3=GOTO,4=STOP,5=W_ON,6=W_OFF,7=RST,8=ACK *)
+    scada_cmd_code       AT %MW10 : INT; (* 1=AUTO,2=MAN,3=GOTO,4=STOP,5=W_ON,6=W_OFF,7=RST,8=ACK,9=LIM_ESC *)
     scada_cmd_seq        AT %MW11 : INT; (* Increment on each new command        *)
     scada_manual_sp_cdeg AT %MW12 : INT; (* 0.01 deg, validated +-5500           *)
     scada_heartbeat      AT %MW13 : INT; (* SCADA alive counter                  *)
@@ -141,7 +141,7 @@ def generate_main_st() -> Path:
     plc_last_fault_code   AT %MW29 : INT; (* 0=None, 1..10                        *)
     plc_last_fault_dmin   AT %MW30 : INT; (* 0.1 min simulated timestamp          *)
     plc_cmd_ack_seq       AT %MW31 : INT; (* Echo of scada_cmd_seq                *)
-    plc_cmd_reject_code   AT %MW32 : INT; (* 0=OK, 1..6                           *)
+    plc_cmd_reject_code   AT %MW32 : INT; (* 0=OK, 1..7                           *)
     plc_wind_dwell_rem_s  AT %MW33 : INT; (* Remaining wind-clear dwell [s]       *)
     plc_mode_flags        AT %MW34 : INT; (* Status flags bitmask                 *)
     plc_heartbeat         AT %MW35 : INT; (* Free-running 50 ms scan counter      *)
@@ -200,6 +200,13 @@ def generate_main_st() -> Path:
     manual_sp_cdeg      : INT := 0;
     manual_move_en      : BOOL := FALSE;
     manual_stow_latched : BOOL := FALSE;
+
+    (* Limit-switch escape (cmd 9): slow, bounded move away from a pressed switch *)
+    esc_active          : BOOL := FALSE;
+    esc_dir             : INT := 0;    (* +1 West (East switch), -1 East (West switch) *)
+    esc_mask            : INT := 0;    (* Only critical bit tolerated: 8 or 16 *)
+    esc_ms              : DINT := 0;
+    esc_ref_cdeg        : INT := 0;    (* Angle where the switch released *)
     daily_starts        : INT := 0;
 
     (* Fault / alarm tracking *)
@@ -289,7 +296,7 @@ def generate_main_st() -> Path:
   IF (cfg_deadband_cdeg >= 40) AND (cfg_deadband_cdeg <= 200) THEN
     eff_db_enter_cdeg := cfg_deadband_cdeg;
   ELSE
-    eff_db_enter_cdeg := 120; (* 1.20 deg enter -> ~2.1 deg/step with 0.90 deg lead in TRACKING *)
+    eff_db_enter_cdeg := 120; (* 1.20 deg enter -> ~2.07 deg/step with 0.75 deg lead + coast in TRACKING *)
   END_IF;
   eff_db_exit_cdeg := 15; (* 0.15 deg centered stop for MANUAL / NIGHT / WIND_PROTECTION *)
 
@@ -443,7 +450,7 @@ def generate_main_st() -> Path:
   f_incl_oor := (incl_oor_ms >= 300);
 
   (* 3.3 Inclinometer frozen: motor energized >= 500 pm & |delta_incl| < 0.05 deg for >= 5.0 s sim *)
-  IF (ABS(motor_cmd_pm_cur) >= 500) AND (NOT f_incl_oor) THEN
+  IF ((ABS(motor_cmd_pm_cur) >= 500) OR (esc_active AND (ABS(motor_cmd_pm_cur) >= 250))) AND (NOT f_incl_oor) THEN
     IF ABS(plant_incl_cdeg - incl_at_freeze_ref) < 5 THEN
       IF frozen_ms < 60000 THEN frozen_ms := frozen_ms + dt_sim_ms; END_IF;
     ELSE
@@ -572,7 +579,9 @@ def generate_main_st() -> Path:
         END_IF;
 
       4: (* MANUAL_STOP *)
-        IF cur_state = 4 THEN
+        IF esc_active THEN
+          esc_active := FALSE;
+        ELSIF cur_state = 4 THEN
           manual_move_en := FALSE;
           motor_active := FALSE;
         ELSE
@@ -594,6 +603,7 @@ def generate_main_st() -> Path:
           cmd_reject_code := 5; (* FaultStillActive *)
         ELSE
           latched_mask := 0;
+          esc_active := FALSE;
           frozen_ms := 0;
           overcurr_ms := 0;
           incl_oor_ms := 0;
@@ -605,6 +615,27 @@ def generate_main_st() -> Path:
 
       8: (* ALARM_ACK *)
         unack_mask := 0;
+
+      9: (* LIMIT_ESCAPE: only in FAULT, with exactly one limit switch as the active critical
+            fault, the inclinometer agreeing that the row is on that side (>= 50 deg), and the
+            limit alarm already acknowledged (cmd 8). The ACK is the operator confirmation. *)
+        IF NOT esc_active THEN
+          IF (cur_state = 5) AND (crit_mask = 16) AND (plant_incl_cdeg >= 5000)
+             AND (((unack_mask / 16) MOD 2) = 0) THEN
+            esc_dir := -1;
+            esc_mask := 16;
+            esc_active := TRUE;
+          ELSIF (cur_state = 5) AND (crit_mask = 8) AND (plant_incl_cdeg <= -5000)
+             AND (((unack_mask / 8) MOD 2) = 0) THEN
+            esc_dir := 1;
+            esc_mask := 8;
+            esc_active := TRUE;
+          ELSE
+            cmd_reject_code := 7; (* EscapeNotAllowed *)
+          END_IF;
+          esc_ms := 0;
+          esc_ref_cdeg := plc_incl_filt_cdeg;
+        END_IF;
 
       ELSE
         cmd_reject_code := 6; (* UnknownCmd *)
@@ -677,6 +708,20 @@ def generate_main_st() -> Path:
     END_CASE;
   END_IF;
 
+  (* 5.1 Limit-escape supervision. State stays FAULT. Stops when the row is 2.00 deg clear of the
+         release point, after 40 s, on any other critical fault, or if the SCADA goes silent. *)
+  IF esc_active THEN
+    esc_ms := esc_ms + dt_sim_ms;
+    IF crit_mask = esc_mask THEN
+      esc_ref_cdeg := plc_incl_filt_cdeg; (* Switch still pressed *)
+    END_IF;
+    IF (cur_state <> 5) OR a_scada_comm OR (esc_ms >= 40000)
+       OR ((crit_mask <> 0) AND (crit_mask <> esc_mask))
+       OR ((crit_mask = 0) AND (ABS(plc_incl_filt_cdeg - esc_ref_cdeg) >= 200)) THEN
+      esc_active := FALSE;
+    END_IF;
+  END_IF;
+
   (* ======================================================================== *)
   (* 6. TARGET SELECTION & DEADBAND / BACKLASH / SOFT-START MOTOR CONTROL     *)
   (* ======================================================================== *)
@@ -713,7 +758,13 @@ def generate_main_st() -> Path:
     END_IF;
   END_IF;
 
-  IF (cur_state = 0) OR (cur_state = 5) OR ((cur_state = 4) AND (NOT manual_move_en)) THEN
+  IF esc_active THEN
+    (* Limit escape: 30 % drive, fixed direction away from the pressed switch *)
+    motor_active := TRUE;
+    motor_dir := esc_dir;
+    last_move_dir := esc_dir;
+    motor_cmd_pm_des := esc_dir * 300;
+  ELSIF (cur_state = 0) OR (cur_state = 5) OR ((cur_state = 4) AND (NOT manual_move_en)) THEN
     (* Motor inhibited in START, FAULT, or MANUAL idle *)
     motor_active := FALSE;
     motor_dir := 0;
@@ -794,7 +845,7 @@ def generate_main_st() -> Path:
   ELSE
     ramp_step_pm := DINT_TO_INT(100 * eff_accel);
   END_IF;
-  IF (cur_state = 5) OR f_lim_east OR f_lim_west THEN
+  IF (NOT esc_active) AND ((cur_state = 5) OR f_lim_east OR f_lim_west) THEN
     motor_cmd_pm_cur := 0;
   ELSE
     IF motor_cmd_pm_cur < motor_cmd_pm_des THEN
@@ -827,16 +878,16 @@ def generate_main_st() -> Path:
     IF a_wind_high   AND (((prev_active_mask / 128) MOD 2) = 0) THEN last_fault_code := 8; last_fault_dmin := dmin_clamped; END_IF;
     IF a_scada_comm  AND (((prev_active_mask / 256) MOD 2) = 0) THEN last_fault_code := 9; last_fault_dmin := dmin_clamped; END_IF;
     IF a_cmd_rej     AND (((prev_active_mask / 512) MOD 2) = 0) THEN last_fault_code := 10; last_fault_dmin := dmin_clamped; END_IF;
-    (* Mark newly raised bits as unacknowledged *)
-    IF f_overcurr    AND ((unack_mask MOD 2) = 0)         THEN unack_mask := unack_mask + 1;   END_IF;
-    IF f_incl_oor    AND (((unack_mask / 2) MOD 2) = 0)   THEN unack_mask := unack_mask + 2;   END_IF;
-    IF f_incl_frozen AND (((unack_mask / 4) MOD 2) = 0)   THEN unack_mask := unack_mask + 4;   END_IF;
-    IF f_lim_east    AND (((unack_mask / 8) MOD 2) = 0)   THEN unack_mask := unack_mask + 8;   END_IF;
-    IF f_lim_west    AND (((unack_mask / 16) MOD 2) = 0)  THEN unack_mask := unack_mask + 16;  END_IF;
-    IF f_plant_comm  AND (((unack_mask / 32) MOD 2) = 0)  THEN unack_mask := unack_mask + 32;  END_IF;
-    IF a_wind_oor    AND (((unack_mask / 64) MOD 2) = 0)  THEN unack_mask := unack_mask + 64;  END_IF;
-    IF a_wind_high   AND (((unack_mask / 128) MOD 2) = 0) THEN unack_mask := unack_mask + 128; END_IF;
-    IF a_scada_comm  AND (((unack_mask / 256) MOD 2) = 0) THEN unack_mask := unack_mask + 256; END_IF;
+    (* Mark only newly raised bits as unacknowledged, so an ACK is not undone by another alarm *)
+    IF f_overcurr    AND ((prev_active_mask MOD 2) = 0) AND ((unack_mask MOD 2) = 0)         THEN unack_mask := unack_mask + 1;   END_IF;
+    IF f_incl_oor    AND (((prev_active_mask / 2) MOD 2) = 0) AND (((unack_mask / 2) MOD 2) = 0)   THEN unack_mask := unack_mask + 2;   END_IF;
+    IF f_incl_frozen AND (((prev_active_mask / 4) MOD 2) = 0) AND (((unack_mask / 4) MOD 2) = 0)   THEN unack_mask := unack_mask + 4;   END_IF;
+    IF f_lim_east    AND (((prev_active_mask / 8) MOD 2) = 0) AND (((unack_mask / 8) MOD 2) = 0)   THEN unack_mask := unack_mask + 8;   END_IF;
+    IF f_lim_west    AND (((prev_active_mask / 16) MOD 2) = 0) AND (((unack_mask / 16) MOD 2) = 0)  THEN unack_mask := unack_mask + 16;  END_IF;
+    IF f_plant_comm  AND (((prev_active_mask / 32) MOD 2) = 0) AND (((unack_mask / 32) MOD 2) = 0)  THEN unack_mask := unack_mask + 32;  END_IF;
+    IF a_wind_oor    AND (((prev_active_mask / 64) MOD 2) = 0) AND (((unack_mask / 64) MOD 2) = 0)  THEN unack_mask := unack_mask + 64;  END_IF;
+    IF a_wind_high   AND (((prev_active_mask / 128) MOD 2) = 0) AND (((unack_mask / 128) MOD 2) = 0) THEN unack_mask := unack_mask + 128; END_IF;
+    IF a_scada_comm  AND (((prev_active_mask / 256) MOD 2) = 0) AND (((unack_mask / 256) MOD 2) = 0) THEN unack_mask := unack_mask + 256; END_IF;
   END_IF;
   prev_active_mask := active_mask;
 
@@ -858,6 +909,7 @@ def generate_main_st() -> Path:
   IF plant_comm_ok       THEN mode_flags_tmp := mode_flags_tmp + 16; END_IF;
   IF scada_comm_ok       THEN mode_flags_tmp := mode_flags_tmp + 32; END_IF;
   IF startup_ok_ms >= 2000 THEN mode_flags_tmp := mode_flags_tmp + 64; END_IF;
+  IF esc_active          THEN mode_flags_tmp := mode_flags_tmp + 128; END_IF;
 
   (* Heartbeat counter *)
   hb_counter := hb_counter + 1;

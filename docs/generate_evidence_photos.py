@@ -183,38 +183,63 @@ def make_scada_csv_photo():
     plt.close(fig)
 
 
-def render_fuxa_views():
+def capture_fuxa_screens(settle_s: float = 25.0):
+    """Screenshot the running FUXA client (real tag values) through headless Edge.
+
+    Needs the Docker stack up and a plant feeding the PLC, for example tests/run_e5_normal_sil.py.
+    """
+    import base64
+    import shutil
+    import tempfile
+    import time
+    import requests
+    import websocket  # websocket-client, installed with jupyter
+
     edge = Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
-    if not edge.exists():
-        print("Edge not found; skipping FUXA SVG render")
-        return
-    d = json.loads((ROOT / "scada" / "solar_tracker_fuxa.json").read_text(encoding="utf-8"))
-    tmp_dir = Path(r"C:\Users\Pedro\.gemini\antigravity\brain\675f4e06-8230-45a5-ad17-62b3f34fb4a4\scratch")
-    tmp_dir.mkdir(parents=True, exist_ok=True)
-    for view, fname in [
-        (d["hmi"]["views"][0], "e4_fuxa_overview_screen.png"),
-        (d["hmi"]["views"][1], "e4_fuxa_operation_screen.png"),
-    ]:
-        svg = view["svgcontent"]
-        html = (
-            "<!doctype html><html><head><meta charset='utf-8'>"
-            "<style>body{margin:0;padding:0;background:#f1f5f9;font-family:Segoe UI,Arial,sans-serif;overflow:hidden;}</style>"
-            f"</head><body>{svg}</body></html>"
-        )
-        hpath = tmp_dir / f"{fname}.html"
-        hpath.write_text(html, encoding="utf-8")
-        out_png = (OUT / fname).resolve()
-        subprocess.run(
-            [str(edge), "--headless", "--disable-gpu", "--hide-scrollbars",
-             "--window-size=1280,740", f"--screenshot={out_png}", hpath.as_uri()],
-            check=True,
-            capture_output=True,
-        )
-        print(f"Rendered {out_png}")
+    port = 9333
+    profile = tempfile.mkdtemp()
+    proc = subprocess.Popen([
+        str(edge), "--headless=new", "--disable-gpu", "--no-first-run", f"--remote-debugging-port={port}",
+        f"--remote-allow-origins=http://127.0.0.1:{port}", f"--user-data-dir={profile}",
+        "--window-size=1300,860", "about:blank"])
+    try:
+        for _ in range(40):
+            try:
+                tabs = requests.get(f"http://127.0.0.1:{port}/json", timeout=1).json()
+                page = next(t for t in tabs if t["type"] == "page")
+                break
+            except Exception:
+                time.sleep(0.25)
+        ws = websocket.create_connection(page["webSocketDebuggerUrl"], origin=f"http://127.0.0.1:{port}", timeout=90)
+        n = 0
+
+        def call(method, **params):
+            nonlocal n
+            n += 1
+            ws.send(json.dumps({"id": n, "method": method, "params": params}))
+            while True:
+                msg = json.loads(ws.recv())
+                if msg.get("id") == n:
+                    return msg.get("result", {})
+
+        call("Emulation.setDeviceMetricsOverride", width=1300, height=800, deviceScaleFactor=1, mobile=False)
+        for view, fname in [("Overview", "e4_fuxa_overview_screen.png"),
+                            ("Operation %26 Config", "e4_fuxa_operation_screen.png"),
+                            ("Trends", "e4_fuxa_trends_screen.png")]:
+            call("Page.navigate", url=f"http://127.0.0.1:8081/home?viewName={view.replace(' ', '%20')}")
+            time.sleep(settle_s)
+            png = call("Page.captureScreenshot", format="png")["data"]
+            (OUT / fname).write_bytes(base64.b64decode(png))
+            print(f"Captured {fname}")
+        call("Browser.close")
+    finally:
+        time.sleep(1)
+        proc.terminate()
+        shutil.rmtree(profile, ignore_errors=True)
 
 
 if __name__ == "__main__":
     make_architecture_and_plc_photo()
     make_scada_csv_photo()
-    render_fuxa_views()
+    capture_fuxa_screens()
     print("Generated all docs/evidence/ PNGs!")

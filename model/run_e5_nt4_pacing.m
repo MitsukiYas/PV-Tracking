@@ -1,10 +1,9 @@
-% RUN_E5_NT4_PACING  Task E5.2 NT-04: Closed-loop 1x vs 5x SiL pacing verification.
+% RUN_E5_NT4_PACING  Task E5.2 NT-04: closed-loop pacing comparison at 1x, 5x and 10x.
 %
-% Runs model/solar_tracker_sil.slx in closed loop with live OpenPLC Runtime v4
-% during active TRACKING (10:00 AM, Mar 20, +10 deg slope, starting from -35 deg
-% toward -29.8 deg target so the tracker executes a real active slew + lead-step stop)
-% at both 1x real time and 5x accelerated pacing.
-% Saves tests/e5_nt4_pacing.json verifying REQ-17 (RMS difference <= 0.50 deg).
+% Runs model/solar_tracker_sil.slx against live OpenPLC Runtime v4 for 10 simulated minutes of
+% TRACKING (from 10:00, Mar 20, +10 deg slope, starting at -35 deg, about 5 deg behind the target),
+% and compares the 5x and 10x trajectories with the real-time one (REQ-17: RMS <= 0.50 deg).
+% Saves tests/e5_nt4_pacing.json and tests/e5_nt4_pacing_traces.csv.
 
 clearvars;
 repo_root = fileparts(fileparts(mfilename('fullpath')));
@@ -20,7 +19,7 @@ end
 
 th0_deg = -35.0;   % 10:00 AM (+10 deg slope, Mar 20) table target is ~-29.8 deg -> +5.2 deg active slew!
 t0_min  = 600.0;
-t_stop  = 20.0;
+t_stop  = 600.0;
 
 assignin('base', 'theta_init_deg', th0_deg);
 assignin('base', 'sil_start_min',  t0_min);
@@ -36,65 +35,49 @@ assignin('base', 'u_ds', u_ds);
 m = modbus('tcpip', '127.0.0.1', 502);
 m.Timeout = 2;
 
-% --- Run 1x Real Time ---
-fprintf('NT-04: Running solar_tracker_sil.slx at 1x real time (20 s sim)...\n');
-reset_plc_for_nt4(m, th0_deg, t0_min);
-assignin('base', 'sil_accel_x', 1);
-assignin('base', 'sil_comm_dt', 0.05);
-set_param(mdl, 'StopTime', num2str(t_stop), 'EnablePacing', 'on', 'PacingRate', '1', ...
-    'LoadExternalInput', 'on', 'ExternalInput', 'u_ds');
-t_w1 = tic;
-out1 = sim(mdl);
-wall_1x = toc(t_w1);
-t1  = out1.yout.getElement(1).Values.Time;
-th1 = out1.yout.getElement(1).Values.Data;
-st1 = out1.yout.getElement(4).Values.Data;
-
-% --- Run 5x Accelerated ---
-fprintf('NT-04: Running solar_tracker_sil.slx at 5x accelerated (20 s sim)...\n');
-reset_plc_for_nt4(m, th0_deg, t0_min);
-assignin('base', 'sil_accel_x', 5);
-assignin('base', 'sil_comm_dt', 0.25);
-set_param(mdl, 'StopTime', num2str(t_stop), 'EnablePacing', 'on', 'PacingRate', '5', ...
-    'LoadExternalInput', 'on', 'ExternalInput', 'u_ds');
-t_w5 = tic;
-out5 = sim(mdl);
-wall_5x = toc(t_w5);
-t5  = out5.yout.getElement(1).Values.Time;
-th5 = out5.yout.getElement(1).Values.Data;
-st5 = out5.yout.getElement(4).Values.Data;
-
+speeds = [1 5 10];
+t_grid = (0:0.5:t_stop)';
+th = zeros(numel(t_grid), numel(speeds));
+wall = zeros(1, numel(speeds));
+state = zeros(1, numel(speeds));
+moves = zeros(1, numel(speeds));
+for k = 1:numel(speeds)
+    x = speeds(k);
+    fprintf('NT-04: %dx, %g s simulated...\n', x, t_stop);
+    reset_plc_for_nt4(m, th0_deg, t0_min);
+    assignin('base', 'sil_accel_x', x);
+    assignin('base', 'sil_comm_dt', 0.05 * x);   % one exchange per 50 ms PLC scan
+    set_param(mdl, 'StopTime', num2str(t_stop), 'EnablePacing', 'on', 'PacingRate', num2str(x), ...
+        'LoadExternalInput', 'on', 'ExternalInput', 'u_ds');
+    t_w = tic;
+    out = sim(mdl);
+    wall(k) = toc(t_w);
+    y1 = out.yout.getElement(1).Values;
+    th(:, k) = interp1(y1.Time, y1.Data, t_grid, 'linear', 'extrap');
+    state(k) = round(median(out.yout.getElement(4).Values.Data));
+    u = abs(squeeze(out.yout.getElement(5).Values.Data)) > 0.01;
+    moves(k) = sum(diff([0; u(:)]) == 1);
+    fprintf('  wall %.1f s, %.2f -> %.2f deg, state %d\n', wall(k), th(1, k), th(end, k), state(k));
+end
 clear m;
 
-% Compare on common 0.05 s grid
-t_grid = (0:0.05:t_stop)';
-th1_g = interp1(t1, th1, t_grid, 'linear', 'extrap');
-th5_g = interp1(t5, th5, t_grid, 'linear', 'extrap');
-diff_deg = th1_g - th5_g;
-rms_diff = sqrt(mean(diff_deg.^2));
-max_diff = max(abs(diff_deg));
-
-fprintf('NT-04 Result: 1x wall=%.2fs (%.2f -> %.2f deg, state=%d), 5x wall=%.2fs (%.2f -> %.2f deg, state=%d)\n', ...
-    wall_1x, th1(1), th1(end), round(median(st1)), wall_5x, th5(1), th5(end), round(median(st5)));
-fprintf('NT-04 Diff: RMS=%.4f deg (REQ-17 <= 0.50 deg), MAX=%.4f deg\n', rms_diff, max_diff);
-
+rms5  = sqrt(mean((th(:, 2) - th(:, 1)).^2));  max5  = max(abs(th(:, 2) - th(:, 1)));
+rms10 = sqrt(mean((th(:, 3) - th(:, 1)).^2));  max10 = max(abs(th(:, 3) - th(:, 1)));
 res = struct( ...
-    'sim_duration_s', t_stop, ...
-    'start_angle_deg', th0_deg, ...
-    'end_angle_1x_deg', round(th1(end), 3), ...
-    'end_angle_5x_deg', round(th5(end), 3), ...
-    'plc_state_1x', round(median(st1)), ...
-    'plc_state_5x', round(median(st5)), ...
-    'wall_1x_s', round(wall_1x, 2), ...
-    'wall_5x_s', round(wall_5x, 2), ...
-    'rms_diff_deg', round(rms_diff, 4), ...
-    'max_diff_deg', round(max_diff, 4), ...
-    'passed', (rms_diff <= 0.50) && (round(median(st1)) == 2) && (round(median(st5)) == 2) ...
-);
+    'sim_duration_s', t_stop, 'start_angle_deg', th0_deg, ...
+    'end_angle_1x_deg', round(th(end, 1), 3), 'end_angle_5x_deg', round(th(end, 2), 3), 'end_angle_10x_deg', round(th(end, 3), 3), ...
+    'plc_state_1x', state(1), 'plc_state_5x', state(2), 'plc_state_10x', state(3), ...
+    'wall_1x_s', round(wall(1), 1), 'wall_5x_s', round(wall(2), 1), 'wall_10x_s', round(wall(3), 1), ...
+    'starts_1x', moves(1), 'starts_5x', moves(2), 'starts_10x', moves(3), ...
+    'rms_diff_5x_deg', round(rms5, 4), 'max_diff_5x_deg', round(max5, 4), 'end_diff_5x_deg', round(abs(th(end, 2) - th(end, 1)), 4), ...
+    'rms_diff_10x_deg', round(rms10, 4), 'max_diff_10x_deg', round(max10, 4), 'end_diff_10x_deg', round(abs(th(end, 3) - th(end, 1)), 4), ...
+    'passed_5x', rms5 <= 0.50 && all(state(1:2) == 2), 'passed_10x', rms10 <= 0.50 && all(state([1 3]) == 2));
 fid = fopen(fullfile(repo_root, 'tests', 'e5_nt4_pacing.json'), 'w');
 fprintf(fid, '%s\n', jsonencode(res, 'PrettyPrint', true));
 fclose(fid);
-fprintf('Saved tests/e5_nt4_pacing.json!\n');
+writetable(array2table([t_grid round(th, 3)], 'VariableNames', {'t_s', 'theta_1x_deg', 'theta_5x_deg', 'theta_10x_deg'}), ...
+    fullfile(repo_root, 'tests', 'e5_nt4_pacing_traces.csv'));
+disp(res);
 
 function reset_plc_for_nt4(m, th_deg, t_min)
     write(m, 'holdingregs', 15, [0, 120, 140, 110, 180, 10], 'int16');

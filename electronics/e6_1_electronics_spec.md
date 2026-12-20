@@ -1,7 +1,7 @@
 # Phase E6.1 — Tracker Controller Electronics Specification (Work in Progress)
 
 > **Status:** **Work in Progress (Architecture & Component Specification Defined — Schematic Capture & PCB Layout Pending)**  
-> **Scope:** Hardware control board specification bridging the real field sensors and 24 V DC slew-drive actuator to the validated IEC 61131-3 PLC logic ([main.st](file:///c:/Users/Pedro/Documents/fv-tracking/plc/solar_tracker_plc/pous/programs/main.st)) and Modbus register contract ([variable_map.md](file:///c:/Users/Pedro/Documents/fv-tracking/docs/variable_map.md)).  
+> **Scope:** Hardware control board specification bridging the real field sensors and 24 V DC slew-drive actuator to the validated IEC 61131-3 PLC logic ([main.st](../plc/solar_tracker_plc/pous/programs/main.st)) and Modbus register contract ([variable_map.md](../docs/variable_map.md)).  
 > **Disclaimer:** This document defines the electrical architecture, requirements, functional blocks, protection strategy, and candidate component ratings. **No schematic, PCB layout, or physical prototype has been built or bench-tested yet.**
 
 ---
@@ -59,13 +59,13 @@ flowchart LR
 
 | ID | Category | Specification | Traceability / Origin |
 |---|---|---|---|
-| **EL-01** | Primary Supply | Nominal `24.0 V DC` (`21.0–29.0 V DC` operating window for 24 V LiFePO₄ / VRLA battery + MPPT charger); survives `36 V` load dump transient | `[SOURCE]` [tracker_params.m](file:///c:/Users/Pedro/Documents/fv-tracking/model/tracker_params.m) (`V_nom = 24 V`); `[ASSUMPTION]` standard self-powered solar tracker battery bus |
-| **EL-02** | Motor Drive Rating | Continuous bidirectional current **`≥ 12.0 A`** (`I_nom = 8.5 A` calm/wind slew), active current limiting / foldback at **`16.0 A`** (`REQ-10` stall clamp), peak surge **`25 A`** for `< 100 ms`; PWM soft-start/stop ramp `0.5 s` (`15–20 kHz`) | `[SOURCE]` [tracker_params.m](file:///c:/Users/Pedro/Documents/fv-tracking/model/tracker_params.m) (`I_nom = 8.5 A`, `I_limit = 16.0 A`) & E2.4 validation (`11.2 A` peak opposing wind stow) |
-| **EL-03** | Current Sensing | Range `0–25 A` (mapped to `%MW2` in `0.01 A`), accuracy **`≤ ±2%` FSR**, bandwidth `≥ 500 Hz`, plus independent hardware fast-trip comparator at `18 A` (`< 100 µs`) | `[SOURCE]` `REQ-10` (`1.5 × I_nom = 12.75 A` for `2.0 s` PLC trip) + [variable_map.md](file:///c:/Users/Pedro/Documents/fv-tracking/docs/variable_map.md) |
+| **EL-01** | Primary Supply | Nominal `24.0 V DC` (`21.0–29.0 V DC` operating window for 24 V LiFePO₄ / VRLA battery + MPPT charger); survives `36 V` load dump transient | `[SOURCE]` [tracker_params.m](../model/tracker_params.m) (`V_nom = 24 V`); `[ASSUMPTION]` standard self-powered solar tracker battery bus |
+| **EL-02** | Motor Drive Rating | Continuous bidirectional current **`≥ 12.0 A`** (`I_nom = 8.5 A` calm/wind slew), active current limiting / foldback at **`16.0 A`** (`REQ-10` stall clamp), peak surge **`25 A`** for `< 100 ms`; PWM soft-start/stop ramp `0.5 s` (`15–20 kHz`) | `[SOURCE]` [tracker_params.m](../model/tracker_params.m) (`I_nom = 8.5 A`, `I_limit = 16.0 A`) & E2.4 validation (`11.2 A` peak opposing wind stow) |
+| **EL-03** | Current Sensing | Range `0–25 A` (mapped to `%MW2` in `0.01 A`), accuracy **`≤ ±2%` FSR**, bandwidth `≥ 500 Hz`, plus independent hardware fast-trip comparator at `18 A` (`< 100 µs`) | `[SOURCE]` `REQ-10` (`1.5 × I_nom = 12.75 A` for `2.0 s` PLC trip) + [variable_map.md](../docs/variable_map.md) |
 | **EL-04** | Inclinometer Interface | Range `±90°`, resolution `≤ 0.02°`, calibrated accuracy **`≤ ±0.3°`** (`REQ-02`), sampling `≥ 20 Hz` (matching `50 ms` PLC scan); OOR open/short detection outside `±65°` (`REQ-11`) | `[SOURCE]` Pedro Yasuda PUCP Thesis Sec. 6.2 (MEMS IMU feedback) & `REQ-02` / `REQ-11` |
 | **EL-05** | Anemometer Interface | Supports industrial `4–20 mA` (`0–60 m/s`, live-zero `< 3.2 mA` / `> 21.5 mA` maps to OOR `999` → fail-safe wind stow) **or** reed/Hall pulse input (`0–200 Hz`, open-collector pull-up) | `[SOURCE]` `REQ-07`, `REQ-11` (`0–60 m/s`, `99.9 m/s` OOR fail-safe stow) |
 | **EL-06** | Hard Limit Switches | Dual **Normally-Closed (NC)** fail-safe `24 V` inputs (`East -60°`, `West +60°`, opto-isolated to MCU `%MW3`) **plus** direct hardware direction-inhibit gating the H-bridge enable lines independently of firmware | `[SOURCE]` `REQ-12` (broken wire opens NC loop → fails safe to `FAULT`) |
-| **EL-07** | Fieldbus Isolation | Isolated **RS-485 (Modbus RTU, 9600–115200 bps)** with `≥ 2.5 kVrms` galvanic isolation, `±15 kV` IEC 61000-4-2 ESD protection, and optional Ethernet/Modbus TCP gateway header | `[SOURCE]` [variable_map.md](file:///c:/Users/Pedro/Documents/fv-tracking/docs/variable_map.md) & `REQ-13` watchdogs |
+| **EL-07** | Fieldbus Isolation | Isolated **RS-485 (Modbus RTU, 9600–115200 bps)** with `≥ 2.5 kVrms` galvanic isolation, `±15 kV` IEC 61000-4-2 ESD protection, and optional Ethernet/Modbus TCP gateway header | `[SOURCE]` [variable_map.md](../docs/variable_map.md) & `REQ-13` watchdogs |
 | **EL-08** | Surge & ESD Protection | Input surge per **IEC 61000-4-5** (`±1 kV` diff / `±2 kV` common-mode on 24 V & RS-485 field lines using TVS + GDT/PTC coordination) for exposed Andean desert PV arrays | `[ASSUMPTION]` High-altitude (`2,530 m` Yura/Arequipa) outdoor lightning/induced-surge environment |
 | **EL-09** | Environment & Enclosure | Operating temperature **`-20°C` to `+70°C`** (ambient `-10°C..+45°C` + internal rise in desert solar load), conformal coating, **IP65 / NEMA 4X** UV-stabilized polycarbonate or powder-coated aluminum enclosure with Gore-Tex breather vent | `[SOURCE]` High-altitude Andean UV/dust + diurnal swing (`-17°C` observed in cold-site PVDAQ `SR_CO` validation) |
 | **EL-10** | Quiescent Power Budget | Standby controller power **`≤ 1.5 W`** (`~60 mA @ 24 V`) so daily standby (`~36 Wh/day`) + measured SiL motor energy (`4.85 Wh/day` from E5.2) fits cleanly on a single `30 Wp` self-powered auxiliary PV panel + `12 Ah / 24 V` battery (≥ 5 days autonomy) | `[SOURCE]` E5.2 live SiL motor energy (`4.85 Wh/day`) + `[ASSUMPTION]` off-grid row controller sizing |
@@ -90,7 +90,7 @@ flowchart LR
 
 ## 4. Signal Mapping to Validated PLC Contract
 
-| Physical PCB Channel | Electrical Type | Scaling / Fault Behavior | Mapped PLC Register ([variable_map.md](file:///c:/Users/Pedro/Documents/fv-tracking/docs/variable_map.md)) |
+| Physical PCB Channel | Electrical Type | Scaling / Fault Behavior | Mapped PLC Register ([variable_map.md](../docs/variable_map.md)) |
 |---|---|---|---|
 | Torque-tube MEMS inclinometer | SPI (`SCL3300`) / `4–20 mA` | `0.01°/LSB`; SPI CRC fail or `< 3.2 mA` → `+9999` (`OOR`) | `%MW0` (`plant_incl_cdeg`) |
 | Mast anemometer | `4–20 mA` (`0–60 m/s`) or pulse | `0.1 m/s/LSB`; `< 3.2 mA` or `> 21.5 mA` → `999` (`OOR` fail-safe stow) | `%MW1` (`plant_wind_dms`) |

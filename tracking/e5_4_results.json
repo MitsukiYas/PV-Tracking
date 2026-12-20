@@ -20,21 +20,19 @@
     "deduced_max_limit_deg": 59.8,
     "deduced_night_stow_deg": 29.79,
     "backtracking_detected": false,
-    "timezone_alignment": {
-      "UTC-7": {
-        "midday_mae_deg": 24.436,
-        "midday_rmse_deg": 25.124,
-        "midday_bias_deg": 24.436
-      },
-      "UTC-8": {
-        "midday_mae_deg": 0.129,
-        "midday_rmse_deg": 0.155,
-        "midday_bias_deg": -0.02
-      }
-    },
+    "nominal_10day_mae_range_deg": [
+      0.129,
+      0.233
+    ],
+    "jan03_excursion_mae_deg": 1.805,
+    "jan03_excursion_max_dev_deg": 23.0,
     "daily_summary": [
       {
         "date": "2024-01-01",
+        "midday_mae_utc8_deg": 0.14,
+        "midday_rmse_utc8_deg": 0.17,
+        "midday_bias_utc8_deg": -0.022,
+        "midday_mae_utc7_deg": 24.49,
         "first_east_deploy": "06:30",
         "min_deg": -59.98,
         "max_deg": 59.75,
@@ -43,6 +41,10 @@
       },
       {
         "date": "2024-01-02",
+        "midday_mae_utc8_deg": 0.129,
+        "midday_rmse_utc8_deg": 0.155,
+        "midday_bias_utc8_deg": -0.02,
+        "midday_mae_utc7_deg": 24.44,
         "first_east_deploy": "06:30",
         "min_deg": -59.98,
         "max_deg": 59.75,
@@ -51,6 +53,10 @@
       },
       {
         "date": "2024-01-03",
+        "midday_mae_utc8_deg": 1.805,
+        "midday_rmse_utc8_deg": 5.581,
+        "midday_bias_utc8_deg": -1.194,
+        "midday_mae_utc7_deg": 23.21,
         "first_east_deploy": "06:30",
         "min_deg": -59.98,
         "max_deg": 59.75,
@@ -59,6 +65,10 @@
       },
       {
         "date": "2024-01-04",
+        "midday_mae_utc8_deg": 0.199,
+        "midday_rmse_utc8_deg": 0.258,
+        "midday_bias_utc8_deg": 0.064,
+        "midday_mae_utc7_deg": 24.41,
         "first_east_deploy": "06:30",
         "min_deg": -59.98,
         "max_deg": 59.75,
@@ -67,6 +77,10 @@
       },
       {
         "date": "2024-01-05",
+        "midday_mae_utc8_deg": 0.174,
+        "midday_rmse_utc8_deg": 0.229,
+        "midday_bias_utc8_deg": 0.144,
+        "midday_mae_utc7_deg": 24.43,
         "first_east_deploy": "06:30",
         "min_deg": -59.98,
         "max_deg": 59.75,
@@ -75,6 +89,10 @@
       },
       {
         "date": "2024-01-06",
+        "midday_mae_utc8_deg": 0.173,
+        "midday_rmse_utc8_deg": 0.23,
+        "midday_bias_utc8_deg": 0.106,
+        "midday_mae_utc7_deg": 24.34,
         "first_east_deploy": "06:30",
         "min_deg": -59.98,
         "max_deg": 59.64,
@@ -83,6 +101,10 @@
       },
       {
         "date": "2024-01-07",
+        "midday_mae_utc8_deg": 0.233,
+        "midday_rmse_utc8_deg": 0.281,
+        "midday_bias_utc8_deg": 0.215,
+        "midday_mae_utc7_deg": 24.39,
         "first_east_deploy": "06:30",
         "min_deg": -59.98,
         "max_deg": 59.8,
@@ -91,6 +113,10 @@
       },
       {
         "date": "2024-01-08",
+        "midday_mae_utc8_deg": 0.177,
+        "midday_rmse_utc8_deg": 0.228,
+        "midday_bias_utc8_deg": 0.141,
+        "midday_mae_utc7_deg": 24.25,
         "first_east_deploy": "06:30",
         "min_deg": -59.98,
         "max_deg": 59.75,
@@ -99,6 +125,10 @@
       },
       {
         "date": "2024-01-09",
+        "midday_mae_utc8_deg": 0.179,
+        "midday_rmse_utc8_deg": 0.22,
+        "midday_bias_utc8_deg": 0.113,
+        "midday_mae_utc7_deg": 24.16,
         "first_east_deploy": "06:30",
         "min_deg": -59.98,
         "max_deg": 59.67,
@@ -107,6 +137,10 @@
       },
       {
         "date": "2024-01-10",
+        "midday_mae_utc8_deg": 0.206,
+        "midday_rmse_utc8_deg": 0.247,
+        "midday_bias_utc8_deg": 0.192,
+        "midday_mae_utc7_deg": 24.17,
         "first_east_deploy": "06:30",
         "min_deg": -60.09,
         "max_deg": 59.75,
@@ -115,6 +149,10 @@
       },
       {
         "date": "2024-01-11",
+        "midday_mae_utc8_deg": 0.191,
+        "midday_rmse_utc8_deg": 0.238,
+        "midday_bias_utc8_deg": 0.142,
+        "midday_mae_utc7_deg": 24.06,
         "first_east_deploy": "06:30",
         "min_deg": -59.98,
         "max_deg": 59.75,
@@ -124,20 +162,24 @@
     ]
   },
   "arequipa_annual_energy": {
+    "site_note": "Hypothetical +10.0 deg West-down sloped site using Yura/Arequipa climate (-16.268, -71.686, 2530 m)",
     "weather_source": "PVGIS TMY (NSRDB/ERA5 typical meteorological year for -16.268, -71.686)",
     "annual_ghi_kWh_m2": 2312.4,
     "annual_dni_kWh_m2": 2720.3,
     "row_capacity_kWp": 15.4,
+    "primary_shading_model": "halfcut_portrait (50% loss for 0 < f_s <= 0.5, 100% for f_s > 0.5)",
     "configs": {
       "fixed_16N": {
         "name": "Fixed Tilt (16\u00b0 N)",
         "poa_annual_kWh_m2": 2478.1,
-        "yield_geom_kWh_kWp": 2063.4,
-        "yield_elec_kWh_kWp": 2063.4,
-        "row_15_4kWp_kWh_geom": 31776.6,
-        "row_15_4kWp_kWh_elec": 31776.6,
         "shaded_hours_yr": 0,
-        "monthly_kWh_kWp": [
+        "yield_geom_kWh_kWp": 2063.4,
+        "yield_landscape_thirds_kWh_kWp": 2063.4,
+        "yield_halfcut_portrait_kWh_kWp": 2063.4,
+        "yield_fullcell_portrait_kWh_kWp": 2063.4,
+        "row_15_4kWp_halfcut_kWh": 31776.6,
+        "row_15_4kWp_geom_kWh": 31776.6,
+        "monthly_halfcut_kWh_kWp": [
           151.4,
           127.2,
           137.8,
@@ -155,58 +197,64 @@
       "true_tracking": {
         "name": "True Tracking (No BT)",
         "poa_annual_kWh_m2": 2983.2,
-        "yield_geom_kWh_kWp": 2458.7,
-        "yield_elec_kWh_kWp": 2403.3,
-        "row_15_4kWp_kWh_geom": 37863.9,
-        "row_15_4kWp_kWh_elec": 37011.3,
         "shaded_hours_yr": 1057,
-        "monthly_kWh_kWp": [
-          183.7,
-          147.5,
-          152.1,
-          182.5,
-          192.7,
-          170.6,
-          184.8,
-          216.6,
-          232.8,
-          257.3,
-          257.8,
-          224.8
+        "yield_geom_kWh_kWp": 2458.7,
+        "yield_landscape_thirds_kWh_kWp": 2403.3,
+        "yield_halfcut_portrait_kWh_kWp": 2364.6,
+        "yield_fullcell_portrait_kWh_kWp": 2268.0,
+        "row_15_4kWp_halfcut_kWh": 36414.5,
+        "row_15_4kWp_geom_kWh": 37863.9,
+        "monthly_halfcut_kWh_kWp": [
+          181.5,
+          147.8,
+          154.5,
+          185.9,
+          188.3,
+          167.7,
+          179.5,
+          212.1,
+          232.7,
+          250.6,
+          248.1,
+          215.9
         ]
       },
       "flat_bt_on_slope": {
         "name": "Flat BT on +10\u00b0 Slope",
         "poa_annual_kWh_m2": 2939.6,
-        "yield_geom_kWh_kWp": 2421.8,
-        "yield_elec_kWh_kWp": 2369.0,
-        "row_15_4kWp_kWh_geom": 37295.2,
-        "row_15_4kWp_kWh_elec": 36482.9,
         "shaded_hours_yr": 667,
-        "monthly_kWh_kWp": [
-          183.3,
-          147.3,
-          151.9,
-          180.5,
-          188.2,
-          167.0,
-          180.3,
-          210.9,
-          228.9,
-          254.5,
-          253.1,
-          223.2
+        "yield_geom_kWh_kWp": 2421.8,
+        "yield_landscape_thirds_kWh_kWp": 2369.0,
+        "yield_halfcut_portrait_kWh_kWp": 2341.4,
+        "yield_fullcell_portrait_kWh_kWp": 2241.5,
+        "row_15_4kWp_halfcut_kWh": 36058.2,
+        "row_15_4kWp_geom_kWh": 37295.2,
+        "monthly_halfcut_kWh_kWp": [
+          179.8,
+          147.7,
+          154.3,
+          183.6,
+          191.4,
+          164.5,
+          175.4,
+          211.2,
+          228.3,
+          245.4,
+          245.0,
+          214.8
         ]
       },
       "sloped_bt_ours": {
         "name": "Sloped BT (+10\u00b0, Ours)",
         "poa_annual_kWh_m2": 2956.5,
-        "yield_geom_kWh_kWp": 2437.1,
-        "yield_elec_kWh_kWp": 2437.1,
-        "row_15_4kWp_kWh_geom": 37530.9,
-        "row_15_4kWp_kWh_elec": 37530.9,
         "shaded_hours_yr": 0,
-        "monthly_kWh_kWp": [
+        "yield_geom_kWh_kWp": 2437.1,
+        "yield_landscape_thirds_kWh_kWp": 2437.1,
+        "yield_halfcut_portrait_kWh_kWp": 2437.1,
+        "yield_fullcell_portrait_kWh_kWp": 2437.1,
+        "row_15_4kWp_halfcut_kWh": 37530.9,
+        "row_15_4kWp_geom_kWh": 37530.9,
+        "monthly_halfcut_kWh_kWp": [
           185.8,
           149.4,
           155.3,
@@ -222,14 +270,17 @@
         ]
       }
     },
-    "motor_energy_source": "Measured from live E5.2 seasonal SiL runs",
-    "daily_motor_Wh": 4.852,
-    "annual_motor_kWh_per_row": 1.771,
+    "shading_model_sensitivity_vs_flat_bt": {
+      "proportional_geom_pct": 0.63,
+      "landscape_thirds_pct": 2.87,
+      "halfcut_portrait_primary_pct": 4.09,
+      "fullcell_portrait_pct": 8.73
+    },
+    "motor_energy_source": "Measured from live E5.2 seasonal SiL runs (Python plant model)",
+    "daily_motor_Wh": 4.854,
+    "annual_motor_kWh_per_row": 1.772,
     "motor_pct_of_row_yield": 0.00472,
     "net_annual_gain_vs_fixed_kWh_per_row": 5752.5,
-    "gain_vs_fixed_geom_pct": 18.11,
-    "gain_vs_fixed_elec_pct": 18.11,
-    "gain_vs_flat_bt_elec_pct": 2.87,
-    "gain_vs_true_elec_pct": 1.41
+    "gain_vs_fixed_pct": 18.11
   }
 }

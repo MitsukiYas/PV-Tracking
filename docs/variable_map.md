@@ -27,7 +27,7 @@
 
 | Name | IEC Addr | Modbus (0-based / 1-based) | Type | Unit & Scale | Valid Range | Readers | Description |
 |---|---|---|---|---|---|---|---|
-| `scada_cmd_code` | `%MW10` | `10` / `11` (`40011`) | `INT` | Enum | `0..8` | OpenPLC | Operator command (`1=AUTO, 2=MANUAL, 3=MANUAL_GOTO, 4=MANUAL_STOP, 5=WIND_STOW_ON, 6=WIND_STOW_OFF, 7=FAULT_RESET, 8=ALARM_ACK`) |
+| `scada_cmd_code` | `%MW10` | `10` / `11` (`40011`) | `INT` | Enum | `0..9` | OpenPLC | Operator command (`1=AUTO, 2=MANUAL, 3=MANUAL_GOTO, 4=MANUAL_STOP, 5=WIND_STOW_ON, 6=WIND_STOW_OFF, 7=FAULT_RESET, 8=ALARM_ACK, 9=LIMIT_ESCAPE`) |
 | `scada_cmd_seq` | `%MW11` | `11` / `12` (`40012`) | `INT` | Counter | `0..30000` | OpenPLC | Sequence counter incremented by SCADA on each button click (prevents stuck orders!) |
 | `scada_manual_sp_cdeg` | `%MW12` | `12` / `13` (`40013`) | `INT` | `0.01°` (`×100`) | `-5500..+5500` | OpenPLC | Requested manual angle setpoint (PLC rejects values outside `±5500`) |
 | `scada_heartbeat` | `%MW13` | `13` / `14` (`40014`) | `INT` | Counter | `0..30000` | OpenPLC | Incremented periodically by SCADA (`5.0 s` wall-clock warning watchdog) |
@@ -56,9 +56,9 @@
 | `plc_last_fault_code` | `%MW29` | `29` / `30` (`40030`) | `INT` | Enum | `0=None, 1..10` | FUXA | Cause code of most recent fault/alarm event |
 | `plc_last_fault_dmin` | `%MW30` | `30` / `31` (`40031`) | `INT` | `0.1 min` (`×10`) | `0..14399` | FUXA | Simulated time-of-day when last fault occurred |
 | `plc_cmd_ack_seq` | `%MW31` | `31` / `32` (`40032`) | `INT` | Counter | `0..30000` | FUXA | Echoes `scada_cmd_seq` after command processing |
-| `plc_cmd_reject_code` | `%MW32` | `32` / `33` (`40033`) | `INT` | Enum | `0=OK, 1..6` | FUXA | Rejection reason (`1=OutOfLimits, 2=BlockedByWind, 3=BlockedByFault, 4=NotInManual, 5=FaultStillActive, 6=UnknownCmd`) |
+| `plc_cmd_reject_code` | `%MW32` | `32` / `33` (`40033`) | `INT` | Enum | `0=OK, 1..7` | FUXA | Rejection reason (`1=OutOfLimits, 2=BlockedByWind, 3=BlockedByFault, 4=NotInManual, 5=FaultStillActive, 6=UnknownCmd, 7=EscapeNotAllowed`) |
 | `plc_wind_dwell_rem_s` | `%MW33` | `33` / `34` (`40034`) | `INT` | `s` | `0..1800` | FUXA | Remaining wind-clear countdown before exiting `WIND_PROTECTION` |
-| `plc_mode_flags` | `%MW34` | `34` / `35` (`40035`) | `INT` | Bitmask | Bits `0..6` | FUXA | `b0`: is_day, `b1`: motor_running, `b2`: dir_pause, `b3`: manual_stow_latched, `b4`: plant_comm_ok, `b5`: scada_comm_ok, `b6`: startup_ok |
+| `plc_mode_flags` | `%MW34` | `34` / `35` (`40035`) | `INT` | Bitmask | Bits `0..7` | FUXA | `b0`: is_day, `b1`: motor_running, `b2`: dir_pause, `b3`: manual_stow_latched, `b4`: plant_comm_ok, `b5`: scada_comm_ok, `b6`: startup_ok, `b7`: limit_escape_active |
 | `plc_heartbeat` | `%MW35` | `35` / `36` (`40036`) | `INT` | Counter | `0..30000` | Simulink, FUXA | Incremented every `50 ms` PLC scan |
 | `plc_table_target_cdeg` | `%MW36` | `36` / `37` (`40037`) | `INT` | `0.01°` (`×100`) | `-5500..+5500` | FUXA | Raw solar lookup-table target (even when overridden by Wind/Manual) |
 
@@ -71,8 +71,8 @@
 | 0 | `1` | `1` | Motor Overcurrent / Stall (`> 12.75 A` for `2.0 s`) | Critical | Latched → `FAULT`; operator `FAULT_RESET` after clear |
 | 1 | `2` | `2` | Inclinometer Out-of-Range / Disconnected (`> ±65°` for `0.3 s`) | Critical | Latched → `FAULT`; operator `FAULT_RESET` after clear |
 | 2 | `4` | `3` | Inclinometer Frozen (`|Δθ| < 0.05°` for `5.0 s` while moving) | Critical | Latched → `FAULT`; operator `FAULT_RESET` after clear |
-| 3 | `8` | `4` | East Hard Limit Switch (`-60°`) | Critical | Latched → `FAULT`; operator `FAULT_RESET` after clear |
-| 4 | `16` | `5` | West Hard Limit Switch (`+60°`) | Critical | Latched → `FAULT`; operator `FAULT_RESET` after clear |
+| 3 | `8` | `4` | East Hard Limit Switch (`-60°`) | Critical | Latched → `FAULT`; `ALARM_ACK` + `LIMIT_ESCAPE` to leave the switch, then `FAULT_RESET` |
+| 4 | `16` | `5` | West Hard Limit Switch (`+60°`) | Critical | Latched → `FAULT`; `ALARM_ACK` + `LIMIT_ESCAPE` to leave the switch, then `FAULT_RESET` |
 | 5 | `32` | `6` | Plant (Simulink) Communication Loss (`HB` frozen `≥ 3.0 s` wall) | Critical | Latched → `FAULT`; operator `FAULT_RESET` after HB resumes |
 | 6 | `64` | `7` | Wind Sensor Out-of-Range (`< 0` or `> 60 m/s` for `0.5 s`) | High | Fail-safe → `WIND_PROTECTION`; auto-clears after valid + dwell |
 | 7 | `128` | `8` | High Wind Protection Active (`≥ 14 m/s` 3 s or `≥ 18 m/s` gust) | High | Forces `WIND_PROTECTION`; auto-clears after `< 11 m/s` for `600 s` |

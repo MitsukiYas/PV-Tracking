@@ -213,7 +213,7 @@ def test_01_startup_night_tracking_and_slope_tables(plc: PLCHarness):
 
 
 def test_02_deadband_soft_start_and_starts_counter(plc: PLCHarness):
-    """Verify hysteresis deadband (0.80/0.15 deg), soft-start ramp, and start counter."""
+    """Verify lead-step deadband (1.20 deg start, 0.75 deg lead stop), soft-start ramp, and start counter."""
     # 07:15 sloped target is ~-5.33 deg
     plc.recover_to_auto(time_min=435.0, incl_deg=-5.33)
     time.sleep(0.5)
@@ -222,12 +222,12 @@ def test_02_deadband_soft_start_and_starts_counter(plc: PLCHarness):
     assert st0["motor_cmd_pm"] == 0
     starts_before = st0["motor_starts"]
 
-    # Error = +0.50 deg (< 0.80 deg enter deadband) -> motor MUST stay OFF
+    # Error = +0.50 deg (< 1.20 deg enter deadband) -> motor MUST stay OFF
     plc.write_plant(incl_deg=st0["target_deg"] - 0.50, time_min=435.0)
     time.sleep(0.5)
     assert plc.read_plc()["motor_cmd_pm"] == 0
 
-    # Error = +2.50 deg (>= 0.80 deg) -> ramps to +1000 pm (West) after optional 1 s reversal pause
+    # Error = +2.50 deg (>= 1.20 deg) -> ramps to +1000 pm (West) after optional 1 s reversal pause
     plc.write_plant(incl_deg=st0["target_deg"] - 2.50, time_min=435.0)
     t0 = time.perf_counter()
     st_run = plc.read_plc()
@@ -402,3 +402,33 @@ def test_06_comm_loss_scada_autonomy_vs_plant_fault(plc: PLCHarness):
     assert (st_f["latched_faults"] & 32) != 0 and st_f["last_fault_code"] == 6
     plc.scada_hb_on = False
     plc.recover_to_auto(time_min=720.0, incl_deg=1.53, accel_x=1)
+
+
+def test_07_limit_escape_needs_ack_and_moves_away(plc: PLCHarness):
+    """Verify cmd 9 (REQ-12): rejected without ACK, slow drive away from the switch, MANUAL_STOP stops it."""
+    plc.scada_hb_on = True  # the escape stops without a SCADA heartbeat, and FUXA may still be restarting after test_06
+    for side, limit_bit, alarm_bit in [(1, 2, 16), (-1, 1, 8)]:
+        plc.recover_to_auto(time_min=720.0, incl_deg=1.53)
+        assert plc.send_cmd(9)["cmd_reject_code"] == 7, "Escape must be rejected outside FAULT"
+
+        plc.write_plant(incl_deg=side * 60.1, limits=limit_bit)
+        st = plc.wait_state(5, timeout_s=1.0)
+        assert st["state"] == 5 and (st["active_alarms"] & alarm_bit) and st["motor_cmd_pm"] == 0
+
+        assert plc.send_cmd(7)["cmd_reject_code"] == 5
+        assert plc.send_cmd(9)["cmd_reject_code"] == 7, "Escape must be rejected before the alarm is acknowledged"
+        assert (plc.send_cmd(8)["unack_alarms"] & alarm_bit) == 0
+        time.sleep(0.2)
+        assert (plc.read_plc()["unack_alarms"] & alarm_bit) == 0, "ACK must not be undone by another alarm change"
+
+        assert plc.send_cmd(9)["cmd_reject_code"] == 0
+        time.sleep(0.4)
+        st = plc.read_plc()
+        assert st["motor_cmd_pm"] == -side * 300 and (st["mode_flags"] & 128) and st["state"] == 5, f"Escape not moving: {st}"
+
+        assert plc.send_cmd(4)["cmd_reject_code"] == 0
+        time.sleep(0.15)
+        st = plc.read_plc()
+        assert st["motor_cmd_pm"] == 0 and not (st["mode_flags"] & 128)
+    plc.recover_to_auto(time_min=720.0, incl_deg=1.53)
+    plc.scada_hb_on = False

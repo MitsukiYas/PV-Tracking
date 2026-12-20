@@ -1,0 +1,10 @@
+{
+  "duration_s": 600.0,
+  "rms_diff_deg": 0.3259,
+  "max_diff_deg": 2.1395,
+  "end_diff_deg": 0.0646,
+  "starts_real_time": 1,
+  "starts_24h_scheme": 1,
+  "max_error_real_time_deg": 1.267,
+  "max_error_24h_scheme_deg": 1.31
+}

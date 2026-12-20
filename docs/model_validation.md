@@ -7,7 +7,7 @@
 
 ## 1. Physical Model Summary & Assumptions
 
-All parameters live in a single source of truth ([tracker_params.m](file:///c:/Users/Pedro/Documents/fv-tracking/model/tracker_params.m)):
+All parameters live in a single source of truth ([tracker_params.m](../model/tracker_params.m)):
 
 | Subsystem | Key Parameters | Basis / Reference |
 |---|---|---|
@@ -21,18 +21,20 @@ All parameters live in a single source of truth ([tracker_params.m](file:///c:/U
 
 ## 2. Standalone Validation Results vs. Hand Calculations (E2.4)
 
+> **How to read this table.** Rows marked *Implementation check* compare the model with the same formula worked by hand. A `0.00%` difference there shows that the formula was coded correctly, not that it describes a real tracker. No measured data from a physical tracker was available, so the wind, friction and gearbox parameters are not validated experimentally.
+
 All tests ran standalone (no PLC) via `model/validate_plant_model.m`:
 
 | Test | Scenario | Metric | Hand Calculation | Simulink Result | Error / Check | Requirement |
 |---|---|---|---:|---:|---|---|
-| **T1** | Calm sweep (`-55° → +55°`, `V_w = 2 m/s`) | Avg slew speed | `0.5075°/s` | `0.5075°/s` (`216.74 s`) | `0.00%` | **PASS** (`REQ-03`: `0.50±0.05°/s`) |
+| **T1** | Calm sweep (`-55° → +55°`, `V_w = 2 m/s`) | Avg slew speed | `0.5075°/s` | `0.5075°/s` (`216.74 s`) | Implementation check | **PASS** (`REQ-03`: `0.50±0.05°/s`) |
 | **T1** | Calm sweep (`-55° → +55°`) | Mean current & energy | `1.25 A` (`@ 0°`) | `1.32 A` (`1.952 Wh` / sweep) | Gravity tilt adds `+0.07 A` | Physically consistent (`~4 Wh/day`) |
-| **T2** | Stow (`+55° → 0°`, `18 m/s` opposing) | Peak wind torque `@ +55°` | `5,366.2 N·m` | `5,366.2 N·m` | `0.00%` | **PASS** (`E2.2` exact match, parameter-bound to `p`) |
+| **T2** | Stow (`+55° → 0°`, `18 m/s` opposing) | Peak wind torque `@ +55°` | `5,366.2 N·m` | `5,366.2 N·m` | Implementation check (same formula on both sides) | **PASS** |
 | **T2** | Stow (`+55° → 0°`, `18 m/s` opposing) | Peak current & stow time | `7.10 A` | `7.26 A` / **`117.50 s`** | `2.3%` (viscous + dyn.) | **PASS** (`REQ-03`: `≤ 130 s`, `< I_nom = 8.5 A`) |
 | **T2** | Stow (`+55° → 0°`, `18 m/s` aiding) | Stow time & current | Near no-load (`~0.51°/s`) | `108.16 s` / `1.37 A` | Self-locking prevents runaway | Physically consistent |
 | **T3a** | Hold (`u = 0`, `20.83 m/s` reversing wind `@ 0°` stow) | Max drift from `0.0°` | `~0.25°` (`0.20°` BL + `0.05°` elast.) | **`0.286°`** | 2× margin below `0.50°` | **PASS** (`REQ-09`: `≤ 0.50°`) |
 | **T3b** | Hold (`u = 0`, `20.83 m/s` reversing wind `@ 30°` harsh) | Max drift from `30.0°` | `0.385°` static (`0.20°` BL + `0.185°` elast.) | **`0.469°`** (`0.908°` p-p on reversal) | `+0.084°` from gravity + reversal step | **PASS** (`REQ-09`: `≤ 0.50°`) |
-| **T4** | Blocked rotor jam at `t = 5 s` | Current & motion | `I_limit = 16.00 A`, `Δθ = 0°` | `16.00 A`, `0.0000°` | `0.00%` | **PASS** (`> 1.5×I_nom = 12.75 A`, `REQ-10`) |
+| **T4** | Blocked rotor jam at `t = 5 s` | Current & motion | `I_limit = 16.00 A`, `Δθ = 0°` | `16.00 A`, `0.0000°` | Implementation check (imposed clamp) | **PASS** (`> 1.5×I_nom = 12.75 A`, `REQ-10`) |
 | **T5** | Sensor fidelity & fault injection | Normal `(meas − real)` | `+0.10° − 0.507×0.15 = +0.024°`, `σ = 0.05°` | `+0.025° ± 0.052°` | Exact lag + bias + noise | **PASS** (`E2.3`) |
 | **T5** | Fault switches (frozen / OOR / limit) | Fault outputs | Frozen `5.26°`, OOR `99.99°` / `99.9 m/s`, `lim = 1` | Exact match | Verified live mid-sim | **PASS** (`E2.3`) |
 
@@ -40,7 +42,7 @@ All tests ran standalone (no PLC) via `model/validate_plant_model.m`:
 
 ## 3. Physics Interpretation & Order-of-Magnitude Checks
 
-1. **Energy Consumption Order of Magnitude:** A `110°` calm sweep takes `1.952 Wh`, so a full daily tracking cycle (`~220°` total motion including backtracking and night stow) consumes **`~4–5 Wh/day`** (`~1.6 kWh/year`). Compared against a 28-module `15.4 kWp` row generating `~35,000 kWh/year` in Arequipa, actuator consumption is **`< 0.005%`** of generation — matching industrial single-axis tracker specifications.
+1. **Energy Consumption Order of Magnitude:** A `110°` calm sweep takes `1.952 Wh`, so a full daily tracking cycle (`~220°` total motion including backtracking and night stow) consumes **`~4–5 Wh/day`** (`~1.6 kWh/year`). Compared against a 28-module `15.4 kWp` row generating `~35,000 kWh/year` in Arequipa, actuator consumption is **`< 0.005%`** of generation — a negligible share, as expected for a slow self-locking drive.
 2. **Self-Locking Worm & Backlash Behavior (Test 3):** Under reversing `75 km/h` wind with motor power OFF, the row shifts cleanly across the `±0.20°` (`0.40°`) gear backlash deadzone plus `~0.25°` structural/slew-ring elastic deflection, while the worm gear remains completely locked with zero back-driving drift.
 3. **Opposing vs. Aiding Wind (Test 2):** Against `18 m/s` opposing wind, motor current rises from `1.3 A` to `7.24 A` (`85%` of `I_nom = 8.5 A`), dropping speed slightly from `0.508°/s` to `0.468°/s` and still stowing in `117.5 s`. With `18 m/s` aiding wind, the self-locking worm absorbs the overhauling load cleanly (`1.37 A`, `108.2 s`) without overspeeding.
 4. **Numerical Performance:** At `dt = 5 ms` (`ode4`), all 5 validation simulations (total `~575 s` simulated physics) ran in `< 15 s` wall time, leaving ample headroom for `1×` and `60×` accelerated SiL integration in Phase E5.

@@ -399,7 +399,7 @@ def build_notebook():
                 "metadata": {},
                 "source": [
                     "# Phase E1 — Solar Position, Backtracking & Sloped-Ground Adaptation\n\n",
-                    "**Site:** Planta Solar Yura S.A., Arequipa, Peru (`16.268° S`, `71.686° W`, `2530 m`, `UTC-5`) — linked to Pedro Yasuda's PUCP thesis Fig. 1.2.\n\n",
+                    "**Site Model:** Hypothetical `+10.0°` sloped HSAT site using the Yura / Arequipa, Peru climate (`16.268° S`, `71.686° W`, `2530 m`, `UTC-5`).\n\n",
                     "**Tracker:** Horizontal single-axis (HSAT), `axis_azimuth = 180°`, `axis_tilt = 0°`, `W = 2.28 m`, `P = 5.70 m` (`GCR = 0.40`), `max_angle = ±55°`, `cross_axis_tilt = +10.0°` (West-down slope).\n\n",
                     "**Sign convention:** `θ < 0°` = tilted East (morning), `θ = 0°` = horizontal, `θ > 0°` = tilted West (afternoon)."
                 ],

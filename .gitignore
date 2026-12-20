@@ -26,3 +26,9 @@ scada/fuxa_appdata/
 .DS_Store
 Thumbs.db
 .vscode/
+
+# Personal working files (kept locally, not published)
+PROYECTO_E_SEGUIDOR_SOLAR.md
+docs/portfolio_and_cv.md
+docs/project_status_and_evidence.md
+docs/video_script.md

@@ -6,7 +6,7 @@
 
 ## 1. Exact Start-Up Order
 
-Run the following steps in order from the repository root (`c:\Users\Pedro\Documents\fv-tracking`):
+Run the following steps in order from the repository root:
 
 ### Step 1 — Start Docker Stack (OpenPLC Runtime v4 + FUXA SCADA)
 ```powershell
@@ -50,6 +50,6 @@ Press **Run** in Simulink (or run `model/run_e5_nt4_pacing.m` for `1×`/`5×` Si
 ---
 
 ## 2. Pacing & Acceleration Guidelines
-* **Interactive / Fault Demos:** Use `PacingRate = 1` (`sil_accel_x = 1`, `sil_comm_dt = 0.05 s`) or `PacingRate = 5` (`sil_accel_x = 5`, `sil_comm_dt = 0.25 s`). Verified `1×` vs. `5×` active-slew `TRACKING` trajectory agreement (`NT-04`): **`0.4875°` RMS** (`REQ-17 ≤ 0.50°`).
-* **Full 24-Hour Day Runs:** Use the hybrid live-SiL runner (`tests/run_e5_normal_sil.py`), which executes exact `5 ms` RK4 plant dynamics + `50 ms` OpenPLC Modbus closed-loop scans whenever the motor is active and steps stationary self-locked intervals cleanly in `~2.8 min` wall time per simulated 24-hour day.
+* **Interactive / Fault Demos:** Use `PacingRate = 1` (`sil_accel_x = 1`, `sil_comm_dt = 0.05 s`). Do not accelerate Simulink while it is connected to the PLC: at `5×` the motor hunts (`NT-04`, see `tests/normal_tests.md`).
+* **Full 24-Hour Day Runs:** Use the Python RK4 live-SiL runner (`tests/run_e5_normal_sil.py`), which implements the exact `5 ms` equations and parameters from `model/tracker_params.m` (verified against Simulink `tracker_plant.slx` to **`0.0018°` RMS** in `tests/test_plant_parity.py`) against live OpenPLC Modbus scans in about 9 min per simulated 24-hour day. The motor-on steps run at `5×`; `python tests/run_e5_normal_sil.py --pacing-check` compares that scheme with real time (`0.33°` RMS over 10 min, same number of motor starts).
 * **Watchdog Separation:** Plant (`3.0 s`) and SCADA (`5.0 s`) heartbeat watchdogs run on **wall-clock time**, whereas wind dwell (`600 s`) and fault debounce (`2–5 s`) scale cleanly by `sil_accel_x`.

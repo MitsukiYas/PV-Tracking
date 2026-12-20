@@ -83,18 +83,17 @@ def _val_item(vid: str, name: str, tag_id: str, ranges: list | None = None, fmt:
     return {"id": vid, "type": "svg-ext-value", "name": name, "property": prop, "label": "Value"}
 
 
-def _btn_script_item(bid: str, label: str, script_id: str, cmd_code: int, confirm_msg: str = "") -> dict:
+def _btn_script_item(bid: str, label: str, script_id: str, cmd_code: int) -> dict:
+    # The parameter value must be a string: the FUXA client calls value.startsWith() on it.
+    # FUXA script events have no confirmation dialog, so confirmation is enforced in the PLC where it matters.
     ev = {
         "type": "click",
         "action": "onRunScript",
         "actparam": script_id,
         "actoptions": {
-            "params": [{"name": "cmdCode", "type": "value", "value": cmd_code}],
+            "params": [{"name": "cmdCode", "type": "value", "value": str(cmd_code)}],
         },
     }
-    if confirm_msg:
-        ev["actoptions"]["confirm"] = True
-        ev["actoptions"]["confirmMsg"] = confirm_msg
     return {
         "id": bid,
         "type": "svg-ext-html_button",
@@ -104,7 +103,33 @@ def _btn_script_item(bid: str, label: str, script_id: str, cmd_code: int, confir
     }
 
 
-def _input_item(iid: str, name: str, tag_id: str) -> dict:
+def _text_items(vid: str, name: str, tag_id: str, ranges: list) -> dict:
+    """One static label per tag value. FUXA value widgets cannot map numbers to text, so each label is
+    shown only for its own value (show/hide actions)."""
+    items = {}
+    for rg in ranges:
+        k = rg["min"]
+        act = lambda kind, lo, hi: {"variableId": tag_id, "type": kind, "range": {"min": lo, "max": hi}, "options": {}}
+        items[f"{vid}_{k}"] = {
+            "id": f"{vid}_{k}", "type": "svg-ext-value", "name": f"{name}_{k}", "label": "Value",
+            "property": {"events": [], "variableId": "", "ranges": [],
+                         "actions": [act("hide", -9999, k - 1), act("hide", k + 1, 9999), act("show", k, k)]},
+        }
+    return items
+
+
+def _rotate_item(vid: str, tag_id: str) -> dict:
+    """Shape rotated by a tag in degrees. Positive = West side down = clockwise on screen."""
+    return {
+        "id": vid, "type": "svg-ext-shapes-line", "name": vid, "label": "Shapes",
+        "property": {"events": [], "variableId": "", "ranges": [], "actions": [{
+            "variableId": tag_id, "type": "rotate", "range": {"min": -65, "max": 65},
+            "options": {"minAngle": -65, "maxAngle": 65, "delay": 0},
+        }]},
+    }
+
+
+def _input_item(iid: str, name: str, tag_id: str, lo: float, hi: float) -> dict:
     return {
         "id": iid,
         "type": "svg-ext-html_input",
@@ -114,6 +139,7 @@ def _input_item(iid: str, name: str, tag_id: str) -> dict:
             "variable": name,
             "variableId": tag_id,
             "variableSrc": "d_openplc",
+            "options": {"updated": True, "numeric": True, "min": lo, "max": hi},
         },
         "label": "HtmlInput",
     }
@@ -127,11 +153,27 @@ def _svg_value(vid: str, x: int, y: int, placeholder: str = "---", size: int = 2
     )
 
 
+def _svg_texts(vid: str, x: int, y: int, ranges: list, size: int = 22, anchor: str = "middle") -> str:
+    """Stacked labels for _text_items. A background band is drawn when the range defines one."""
+    out = []
+    for rg in ranges:
+        k, txt, col, bg = rg["min"], rg["text"], rg.get("color", "#0f172a"), rg.get("bkcolor")
+        if bg:
+            txt = txt.replace("&", "&amp;")
+        style = f'stroke="{bg}" stroke-width="{size * 0.55:.0f}" stroke-linejoin="round" paint-order="stroke"' if bg else ""
+        out.append(
+            f'<g id="{vid}_{k}" type="svg-ext-value" fill="{col}" font-size="{size}" style="display:none" '
+            f'font-family="Segoe UI, Arial, sans-serif" font-weight="600" text-anchor="{anchor}">'
+            f'<text x="{x}" y="{y}" {style}>{txt.replace(">", "&gt;")}</text></g>'
+        )
+    return "".join(out)
+
+
 def _svg_button(bid: str, x: int, y: int, w: int, h: int, text: str, bg: str = "#334155", fg: str = "#ffffff") -> str:
     return (
         f'<g id="{bid}" type="svg-ext-html_button">'
         f'<foreignObject x="{x}" y="{y}" width="{w}" height="{h}">'
-        f'<div xmlns="http://www.w3.org/1999/xhtml" style="width:100%;height:100%;display:flex;'
+        f'<div xmlns="http://www.w3.org/1999/xhtml" id="B-HXB_{bid}" style="width:100%;height:100%;display:flex;'
         f'align-items:center;justify-content:center;background:{bg};color:{fg};border-radius:6px;'
         f'font-family:Segoe UI,Arial,sans-serif;font-size:13px;font-weight:600;cursor:pointer;'
         f'border:1px solid rgba(0,0,0,0.15);box-sizing:border-box;">{text}</div>'
@@ -142,9 +184,10 @@ def _svg_button(bid: str, x: int, y: int, w: int, h: int, text: str, bg: str = "
 def _svg_input(iid: str, x: int, y: int, w: int, h: int) -> str:
     return (
         f'<g id="{iid}" type="svg-ext-html_input">'
+        f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="4" fill="#ffffff" stroke="#94a3b8"/>'  # required by FUXA
         f'<foreignObject x="{x}" y="{y}" width="{w}" height="{h}">'
-        f'<input xmlns="http://www.w3.org/1999/xhtml" type="text" '
-        f'style="width:100%;height:100%;padding:4px 8px;font-size:14px;border:1px solid #94a3b8;'
+        f'<input xmlns="http://www.w3.org/1999/xhtml" id="I-HXI_{iid}" type="text" '
+        f'style="width:100%;height:100%;padding:4px 8px;font-size:14px;border:none;'
         f'border-radius:4px;background:#ffffff;color:#0f172a;box-sizing:border-box;" />'
         f'</foreignObject></g>'
     )
@@ -154,7 +197,7 @@ def _svg_chart(cid: str, x: int, y: int, w: int, h: int) -> str:
     return (
         f'<g id="{cid}" type="svg-ext-html_chart">'
         f'<foreignObject x="{x}" y="{y}" width="{w}" height="{h}">'
-        f'<div xmlns="http://www.w3.org/1999/xhtml" style="width:100%;height:100%;'
+        f'<div xmlns="http://www.w3.org/1999/xhtml" id="D-HXC_{cid}" style="width:100%;height:100%;'
         f'background:#ffffff;border:1px solid #cbd5e1;border-radius:6px;"></div>'
         f'</foreignObject></g>'
     )
@@ -269,12 +312,36 @@ def build_project() -> dict:
             "name": "send_plc_command",
             "mode": "SERVER",
             "parameters": [{"name": "cmdCode", "type": "value"}],
-            "code": (
-                "let seq = Number($getTag('t_scada_cmd_seq')) || 0;\n"
-                "let nextSeq = ((seq + 1) % 29000) + 1;\n"
-                "$setTag('t_scada_cmd_code', Number(cmdCode));\n"
-                "$setTag('t_scada_cmd_seq', nextSeq);\n"
-            ),
+            # One command at a time. The sequence number (which triggers the PLC) is written only after the
+            # command code has been read back from the PLC, so an old code can never be executed again.
+            "code": """
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+const reads = async (tag, want) => {
+  for (let i = 0; i < 12; i++) {
+    if (Number($getTag(tag)) === want) return true;
+    await wait(100);
+  }
+  return false;
+};
+const send = async (code) => {
+  let ready = false;
+  for (let n = 0; n < 3 && !ready; n++) {
+    await $setTag('t_scada_cmd_code', code);
+    await wait(250);
+    ready = await reads('t_scada_cmd_code', code);
+  }
+  if (!ready) { console.log('command ' + code + ' not sent: the PLC did not confirm the code'); return; }
+  const seq = (((Number($getTag('t_scada_cmd_seq')) || 0) + 1) % 29000) + 1;
+  for (let n = 0; n < 3; n++) {
+    await $setTag('t_scada_cmd_seq', seq);
+    if (await reads('t_plc_cmd_ack_seq', seq)) return;
+  }
+  console.log('command ' + code + ' not acknowledged by the PLC');
+};
+globalThis.trackerCmdQueue = (globalThis.trackerCmdQueue || Promise.resolve())
+  .then(() => send(Number(cmdCode))).catch((err) => console.log(err));
+await globalThis.trackerCmdQueue;
+""",
         },
     ]
 
@@ -297,6 +364,7 @@ def build_project() -> dict:
         {"type": "step", "min": 4, "max": 4, "text": "REJECTED: Not in Manual Mode", "color": "#d97706"},
         {"type": "step", "min": 5, "max": 5, "text": "REJECTED: Fault Still Active", "color": "#dc2626"},
         {"type": "step", "min": 6, "max": 6, "text": "REJECTED: Unknown Command",    "color": "#dc2626"},
+        {"type": "step", "min": 7, "max": 7, "text": "REJECTED: Escape Not Allowed (ACK first)", "color": "#dc2626"},
     ]
     fault_code_ranges = [
         {"type": "step", "min": 0,  "max": 0,  "text": "None"},
@@ -318,13 +386,13 @@ def build_project() -> dict:
     v1_svg = f"""<svg width="1280" height="720" xmlns="http://www.w3.org/2000/svg" style="background:#f1f5f9">
   <!-- Top Header Banner -->
   <rect x="0" y="0" width="1280" height="64" fill="#1e293b"/>
-  <text x="24" y="30" fill="#f8fafc" font-family="Segoe UI,Arial" font-size="20" font-weight="700">SOLAR TRACKER SiL — YURA / AREQUIPA (+10° SLOPED TERRAIN)</text>
+  <text x="24" y="30" fill="#f8fafc" font-family="Segoe UI,Arial" font-size="20" font-weight="700">SOLAR TRACKER SiL — HYPOTHETICAL +10° SITE, AREQUIPA CLIMATE</text>
   <text x="24" y="50" fill="#94a3b8" font-family="Segoe UI,Arial" font-size="12">1P Single-Axis Tracker · OpenPLC Runtime v4 (Modbus TCP) · ISA-101 High-Performance HMI</text>
 
   <!-- State Card -->
   <rect x="24" y="84" width="420" height="110" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
   <text x="42" y="108" fill="#64748b" font-family="Segoe UI,Arial" font-size="12" font-weight="700">OPERATING STATE</text>
-  {_svg_value("v1_state", 234, 152, "TRACKING", 26, "#0f172a")}
+  {_svg_texts("v1_state", 234, 152, state_ranges, 26, "middle")}
   <text x="42" y="182" fill="#64748b" font-family="Segoe UI,Arial" font-size="12">Sim Time [min]:</text>
   {_svg_value("v1_sim_time", 155, 182, "0.0", 13, "#334155", "start")}
   <text x="240" y="182" fill="#64748b" font-family="Segoe UI,Arial" font-size="12">Wind Dwell Rem [s]:</text>
@@ -341,12 +409,14 @@ def build_project() -> dict:
   <line x1="325" y1="484" x2="325" y2="395" stroke="#1e293b" stroke-width="5"/>
   <line x1="505" y1="515" x2="505" y2="425" stroke="#475569" stroke-width="4"/>
   <!-- Neighbor rows (reference visual) -->
-  <line x1="95" y1="365" x2="195" y2="365" stroke="#94a3b8" stroke-width="6" stroke-linecap="round"/>
-  <line x1="455" y1="425" x2="555" y2="425" stroke="#94a3b8" stroke-width="6" stroke-linecap="round"/>
-  <!-- Center primary tracker row + pivot -->
-  <line x1="255" y1="395" x2="395" y2="395" stroke="#1d4ed8" stroke-width="9" stroke-linecap="round"/>
+  <g id="v1_row_e" type="svg-ext-shapes-line"><line x1="95" y1="365" x2="195" y2="365" stroke="#94a3b8" stroke-width="6" stroke-linecap="round"/></g>
+  <g id="v1_row_w" type="svg-ext-shapes-line"><line x1="455" y1="425" x2="555" y2="425" stroke="#94a3b8" stroke-width="6" stroke-linecap="round"/></g>
+  <!-- Center primary tracker row + pivot (blue = actual angle, dashed red = target) -->
+  <g id="v1_row" type="svg-ext-shapes-line"><line x1="255" y1="395" x2="395" y2="395" stroke="#1d4ed8" stroke-width="9" stroke-linecap="round"/></g>
+  <g id="v1_row_tgt" type="svg-ext-shapes-line"><line x1="245" y1="395" x2="405" y2="395" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="6 4"/></g>
   <circle cx="325" cy="395" r="7" fill="#0f172a"/>
-  <text x="64" y="424" fill="#64748b" font-family="Segoe UI,Arial" font-size="11">EAST (-55°)</text>
+  <text x="64" y="528" fill="#64748b" font-family="Segoe UI,Arial" font-size="11">EAST (-55°)</text>
+  <text x="150" y="528" fill="#64748b" font-family="Segoe UI,Arial" font-size="11">blue: actual · dashed: target</text>
   <text x="530" y="504" fill="#64748b" font-family="Segoe UI,Arial" font-size="11">WEST (+55°)</text>
   <!-- Live Angle KPI boxes inside schematic card -->
   <rect x="44" y="254" width="175" height="72" rx="6" fill="#f8fafc" stroke="#cbd5e1"/>
@@ -393,9 +463,9 @@ def build_project() -> dict:
   <text x="920" y="272" fill="#64748b" font-family="Segoe UI,Arial" font-size="13">Latched Faults:</text>
   {_svg_value("v1_latched", 1045, 272, "0", 16, "#dc2626", "start")}
   <text x="664" y="308" fill="#64748b" font-family="Segoe UI,Arial" font-size="13">Last Event Cause:</text>
-  {_svg_value("v1_last_fault", 805, 308, "None", 15, "#0f172a", "start")}
+  {_svg_texts("v1_last_fault", 805, 308, fault_code_ranges, 15, "start")}
   <text x="664" y="344" fill="#64748b" font-family="Segoe UI,Arial" font-size="13">Last Cmd Status:</text>
-  {_svg_value("v1_cmd_rej", 805, 344, "OK", 15, "#334155", "start")}
+  {_svg_texts("v1_cmd_rej", 805, 344, reject_ranges, 15, "start")}
 
   <!-- Quick Operator Controls Card -->
   <rect x="644" y="390" width="612" height="160" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
@@ -413,8 +483,20 @@ def build_project() -> dict:
   {_svg_chart("v1_mini_chart", 36, 594, 1208, 102)}
 </svg>"""
 
+    mini_chart_options = {
+        "fontFamily": "Roboto-Regular", "titleHeight": 0, "axisLabelFontSize": 11, "labelsDivWidth": 0,
+        "legendMode": "never", "legendFontSize": 11, "axisLineColor": "rgba(0,0,0,1)",
+        "axisLabelColor": "rgba(0,0,0,1)", "colorBackground": "rgba(255,255,255,0)",
+        "legendBackground": "rgba(255,255,255,0)", "gridLineColor": "#e2e8f0", "decimalsPrecision": 2,
+        "realtime": 10, "dateFormat": "MM_DD_YYYY", "timeFormat": "hh_mm_ss_AA", "axisLabelX": " ", "series": [],
+        "panel": {"height": 185, "width": 1200},  # FUXA reserves space for title and legend even when hidden
+    }
     v1_items = {
-        "v1_state":      _val_item("v1_state",      "plc_state",           "t_plc_state",          state_ranges),
+        "v1_row":        _rotate_item("v1_row",     "t_plc_incl_filt"),
+        "v1_row_e":      _rotate_item("v1_row_e",   "t_plc_incl_filt"),
+        "v1_row_w":      _rotate_item("v1_row_w",   "t_plc_incl_filt"),
+        "v1_row_tgt":    _rotate_item("v1_row_tgt", "t_plc_target"),
+        **_text_items("v1_state", "plc_state", "t_plc_state", state_ranges),
         "v1_sim_time":   _val_item("v1_sim_time",   "plant_sim_time_min",  "t_plant_sim_time"),
         "v1_dwell":      _val_item("v1_dwell",      "plc_wind_dwell_rem",  "t_plc_wind_dwell_rem"),
         "v1_incl":       _val_item("v1_incl",       "plc_incl_filt_deg",   "t_plc_incl_filt"),
@@ -428,15 +510,15 @@ def build_project() -> dict:
         "v1_plt_hb":     _val_item("v1_plt_hb",     "plant_heartbeat",     "t_plant_hb"),
         "v1_alm_mask":   _val_item("v1_alm_mask",   "plc_active_alarms",   "t_plc_active_alarms"),
         "v1_latched":    _val_item("v1_latched",    "plc_latched_faults",  "t_plc_latched_faults"),
-        "v1_last_fault": _val_item("v1_last_fault", "plc_last_fault_code", "t_plc_last_fault",     fault_code_ranges),
-        "v1_cmd_rej":    _val_item("v1_cmd_rej",    "plc_cmd_reject_code", "t_plc_cmd_reject",     reject_ranges),
+        **_text_items("v1_last_fault", "plc_last_fault_code", "t_plc_last_fault", fault_code_ranges),
+        **_text_items("v1_cmd_rej", "plc_cmd_reject_code", "t_plc_cmd_reject", reject_ranges),
         "v1_btn_auto":   _btn_script_item("v1_btn_auto",  "SET AUTO",       "scr_send_cmd", 1),
-        "v1_btn_man":    _btn_script_item("v1_btn_man",   "SET MANUAL",     "scr_send_cmd", 2, "Switch tracker to MANUAL mode?"),
-        "v1_btn_wstow":  _btn_script_item("v1_btn_wstow", "WIND STOW ON",   "scr_send_cmd", 5, "Force manual WIND STOW protection?"),
+        "v1_btn_man":    _btn_script_item("v1_btn_man",   "SET MANUAL",     "scr_send_cmd", 2),
+        "v1_btn_wstow":  _btn_script_item("v1_btn_wstow", "WIND STOW ON",   "scr_send_cmd", 5),
         "v1_btn_wclr":   _btn_script_item("v1_btn_wclr",  "WIND STOW OFF",  "scr_send_cmd", 6),
-        "v1_btn_rst":    _btn_script_item("v1_btn_rst",   "RESET FAULTS",   "scr_send_cmd", 7, "Confirm fault reset and restart self-check?"),
+        "v1_btn_rst":    _btn_script_item("v1_btn_rst",   "RESET FAULTS",   "scr_send_cmd", 7),
         "v1_btn_ack":    _btn_script_item("v1_btn_ack",   "ACK PLC ALARMS", "scr_send_cmd", 8),
-        "v1_mini_chart": {"id": "v1_mini_chart", "type": "svg-ext-html_chart", "name": "Live Angle", "property": {"id": "chart_tracking", "type": "realtime1"}, "label": "HtmlChart"},
+        "v1_mini_chart": {"id": "v1_mini_chart", "type": "svg-ext-html_chart", "name": "Live Angle", "property": {"id": "chart_tracking", "type": "realtime1", "options": mini_chart_options}, "label": "HtmlChart"},
     }
 
     # -----------------------------------------------------------------------
@@ -450,7 +532,7 @@ def build_project() -> dict:
   <rect x="24" y="88" width="600" height="330" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
   <text x="44" y="116" fill="#64748b" font-family="Segoe UI,Arial" font-size="13" font-weight="700">MANUAL POSITIONING (VALIDATED IN PLC: ±55.0°)</text>
   <text x="44" y="152" fill="#334155" font-family="Segoe UI,Arial" font-size="13">Current State:</text>
-  {_svg_value("v2_state", 180, 152, "TRACKING", 16, "#0f172a", "start")}
+  {_svg_texts("v2_state", 180, 152, state_ranges, 16, "start")}
   <text x="44" y="186" fill="#334155" font-family="Segoe UI,Arial" font-size="13">Actual / Target [°]:</text>
   {_svg_value("v2_incl", 205, 186, "0.00", 16, "#1d4ed8", "start")}
   <text x="275" y="186" fill="#64748b" font-family="Segoe UI,Arial" font-size="14">/</text>
@@ -466,7 +548,7 @@ def build_project() -> dict:
   {_svg_button("v2_btn_wstow", 416, 304, 180, 42, "WIND STOW ON",  "#b45309")}
 
   <text x="44" y="382" fill="#64748b" font-family="Segoe UI,Arial" font-size="13">PLC Command Feedback:</text>
-  {_svg_value("v2_rej", 220, 382, "OK", 15, "#0f172a", "start")}
+  {_svg_texts("v2_rej", 220, 382, reject_ranges, 15, "start")}
 
   <!-- Configuration Parameters Card -->
   <rect x="654" y="88" width="602" height="330" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
@@ -496,33 +578,36 @@ def build_project() -> dict:
   {_svg_button("v2_btn_rst",  44, 492, 220, 44, "RESET LATCHED FAULTS", "#b91c1c")}
   {_svg_button("v2_btn_ack",  284, 492, 220, 44, "ACK PLC ALARMS",      "#334155")}
   {_svg_button("v2_btn_wclr", 524, 492, 220, 44, "RELEASE MANUAL STOW", "#475569")}
+  {_svg_button("v2_btn_esc",  44, 544, 220, 30, "LIMIT ESCAPE (SLOW)",  "#b45309")}
+  <text x="284" y="564" fill="#64748b" font-family="Segoe UI,Arial" font-size="12">±60° switch pressed: 1) ACK alarm  2) LIMIT ESCAPE (30 % drive)  3) RESET.</text>
   <text x="774" y="510" fill="#64748b" font-family="Segoe UI,Arial" font-size="13">Last Fault Cause:</text>
-  {_svg_value("v2_last_fault", 900, 510, "None", 15, "#0f172a", "start")}
+  {_svg_texts("v2_last_fault", 900, 510, fault_code_ranges, 15, "start")}
   <text x="774" y="542" fill="#64748b" font-family="Segoe UI,Arial" font-size="13">Last Fault Sim Time [min]:</text>
   {_svg_value("v2_last_fmin", 960, 542, "0.0", 14, "#334155", "start")}
 </svg>"""
 
     v2_items = {
-        "v2_state":      _val_item("v2_state",      "plc_state",           "t_plc_state",          state_ranges),
+        **_text_items("v2_state", "plc_state", "t_plc_state", state_ranges),
         "v2_incl":       _val_item("v2_incl",       "plc_incl_filt_deg",   "t_plc_incl_filt"),
         "v2_target":     _val_item("v2_target",     "plc_target_deg",      "t_plc_target"),
-        "v2_rej":        _val_item("v2_rej",        "plc_cmd_reject_code", "t_plc_cmd_reject",     reject_ranges),
-        "v2_last_fault": _val_item("v2_last_fault", "plc_last_fault_code", "t_plc_last_fault",     fault_code_ranges),
+        **_text_items("v2_rej", "plc_cmd_reject_code", "t_plc_cmd_reject", reject_ranges),
+        **_text_items("v2_last_fault", "plc_last_fault_code", "t_plc_last_fault", fault_code_ranges),
         "v2_last_fmin":  _val_item("v2_last_fmin",  "plc_last_fault_min",  "t_plc_last_fault_min"),
-        "v2_in_sp":      _input_item("v2_in_sp",    "scada_manual_sp_deg", "t_scada_manual_sp"),
-        "v2_cfg_stow":   _input_item("v2_cfg_stow", "cfg_stow_angle_deg",  "t_cfg_stow"),
-        "v2_cfg_db":     _input_item("v2_cfg_db",   "cfg_deadband_deg",    "t_cfg_deadband"),
-        "v2_cfg_we":     _input_item("v2_cfg_we",   "cfg_wind_enter_ms",   "t_cfg_wind_enter"),
-        "v2_cfg_wx":     _input_item("v2_cfg_wx",   "cfg_wind_exit_ms",    "t_cfg_wind_exit"),
-        "v2_cfg_wg":     _input_item("v2_cfg_wg",   "cfg_wind_gust_ms",    "t_cfg_wind_gust"),
-        "v2_cfg_wd":     _input_item("v2_cfg_wd",   "cfg_wind_dwell_s",    "t_cfg_wind_dwell"),
+        "v2_in_sp":      _input_item("v2_in_sp",    "scada_manual_sp_deg", "t_scada_manual_sp", -90, 90),
+        "v2_cfg_stow":   _input_item("v2_cfg_stow", "cfg_stow_angle_deg",  "t_cfg_stow", -30, 30),
+        "v2_cfg_db":     _input_item("v2_cfg_db",   "cfg_deadband_deg",    "t_cfg_deadband", 0.4, 2),
+        "v2_cfg_we":     _input_item("v2_cfg_we",   "cfg_wind_enter_ms",   "t_cfg_wind_enter", 8, 25),
+        "v2_cfg_wx":     _input_item("v2_cfg_wx",   "cfg_wind_exit_ms",    "t_cfg_wind_exit", 5, 20),
+        "v2_cfg_wg":     _input_item("v2_cfg_wg",   "cfg_wind_gust_ms",    "t_cfg_wind_gust", 12, 30),
+        "v2_cfg_wd":     _input_item("v2_cfg_wd",   "cfg_wind_dwell_s",    "t_cfg_wind_dwell", 10, 1800),
         "v2_btn_goto":   _btn_script_item("v2_btn_goto",  "SEND MANUAL GOTO", "scr_send_cmd", 3),
         "v2_btn_stop":   _btn_script_item("v2_btn_stop",  "MANUAL STOP",      "scr_send_cmd", 4),
         "v2_btn_auto":   _btn_script_item("v2_btn_auto",  "SET AUTO",         "scr_send_cmd", 1),
-        "v2_btn_man":    _btn_script_item("v2_btn_man",   "SET MANUAL",       "scr_send_cmd", 2, "Switch tracker to MANUAL mode?"),
-        "v2_btn_wstow":  _btn_script_item("v2_btn_wstow", "WIND STOW ON",     "scr_send_cmd", 5, "Force manual WIND STOW protection?"),
+        "v2_btn_man":    _btn_script_item("v2_btn_man",   "SET MANUAL",       "scr_send_cmd", 2),
+        "v2_btn_wstow":  _btn_script_item("v2_btn_wstow", "WIND STOW ON",     "scr_send_cmd", 5),
         "v2_btn_wclr":   _btn_script_item("v2_btn_wclr",  "RELEASE STOW",     "scr_send_cmd", 6),
-        "v2_btn_rst":    _btn_script_item("v2_btn_rst",   "RESET FAULTS",     "scr_send_cmd", 7, "Confirm fault reset?"),
+        "v2_btn_rst":    _btn_script_item("v2_btn_rst",   "RESET FAULTS",     "scr_send_cmd", 7),
+        "v2_btn_esc":    _btn_script_item("v2_btn_esc",   "LIMIT ESCAPE",     "scr_send_cmd", 9),
         "v2_btn_ack":    _btn_script_item("v2_btn_ack",   "ACK PLC ALARMS",   "scr_send_cmd", 8),
     }
 
@@ -563,6 +648,7 @@ def build_project() -> dict:
                     "timeout": 2000,
                     "delay": 10,
                     "connectionOption": "TcpPort",
+                    "socketReuse": "ReuseSerial",  # turns on FUXA's write lock; without it, writes that overlap are lost
                 },
                 "tags": tags,
             }

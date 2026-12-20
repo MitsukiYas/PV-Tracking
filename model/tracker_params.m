@@ -2,15 +2,15 @@ function p = tracker_params()
 % TRACKER_PARAMS  Single source of truth for Project E solar tracker plant model.
 %
 % Combines:
-%   - Site & geometry from docs/requirements.md (Yura/Arequipa, 2575 m, 1P 28-mod row)
+%   - Site climate & geometry from docs/requirements.md (Yura/Arequipa climate, 2530 m, 1P 28-mod row)
 %   - Reference 24 V DC motor (~200 W class, Dunkermotoren GR 63x55 / tracker drive class)
 %   - Self-locking worm slew drive + planetary pre-stage (SE9-class, N = 27000:1)
 %   - Backlash & closed-loop MEMS inclinometer parameters (linked to PUCP thesis Ch. 5-6)
 %
 % All SI units unless explicitly suffixed with _deg or _ms.
 
-    %% 1. Site & Atmospheric Properties (Planta Solar Yura S.A., Arequipa, Peru, 2530 m ASL)
-    % Coordinates: 16°16'05" S, 71°41'11" W, ~2500-2530 m (Km 26 Carretera a Yura, 31.05 MWp)
+    %% 1. Site Climate & Atmospheric Properties (Hypothetical +10 deg Sloped Site, Yura/Arequipa Climate, 2530 m ASL)
+    % Climate coordinates: 16°16'05" S, 71°41'11" W, 2530 m (slope & HSAT row are design assumptions)
     p.site.lat_deg      = -16.268;
     p.site.lon_deg      = -71.686;
     p.site.alt_m        = 2530.0;

@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import math
 from pathlib import Path
+import sys
 import time
 import numpy as np
 import requests
@@ -23,6 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 FIG_DIR = ROOT / "tests" / "figures"
 FIG_DIR.mkdir(parents=True, exist_ok=True)
 FUXA_URL = "http://127.0.0.1:8081"
+IDLE_STEP_S = 6.0  # simulated seconds between PLC exchanges while the motor is off in daytime
 
 
 def _u16(v: int) -> int:
@@ -216,7 +218,7 @@ def run_day_sil(mb: ModbusTcpClient, day_sel: int, slope_mode: int, label: str) 
         err_now = abs(plc_tg - math.degrees(y[0]))
         err_meas = abs(plc_tg - incl_meas)
         if abs(u_cmd) > 0.001:
-            if err_now > 3.5:
+            if plc_st != 2 and err_now > 3.5:
                 dt_step, accel_x = 1.0, 20
             elif err_now > 1.5 or plc_st == 2:
                 dt_step, accel_x = 0.25, 5
@@ -227,10 +229,11 @@ def run_day_sil(mb: ModbusTcpClient, day_sel: int, slope_mode: int, label: str) 
         else:
             if plc_st == 1 and err_meas < 0.25 and (t_sim < 5.2 * 3600 or t_sim > 18.8 * 3600):
                 dt_step, accel_x = 300.0, 60
-            elif err_meas < 0.85:
-                dt_step, accel_x = 60.0, 20
             else:
-                dt_step, accel_x = 15.0, 10
+                # Daytime idle step = 6 s = resolution of plant_sim_time_dmin (0.1 min), so the PLC is
+                # consulted on every change of its target. Longer steps (60 s) let the target run away
+                # between PLC scans and created false error peaks of 2.7-4.7 deg.
+                dt_step, accel_x = IDLE_STEP_S, 10
             y[1] = 0.0
             y[3] = 0.0
             y[4] = math.degrees(y[0])
@@ -249,8 +252,11 @@ def run_day_sil(mb: ModbusTcpClient, day_sel: int, slope_mode: int, label: str) 
     dt_w = np.diff(t_hr, append=24.0)[steady]
     rms_err = float(np.sqrt(np.sum((errs ** 2) * dt_w) / np.sum(dt_w)))
     max_err = float(np.max(np.abs(errs)))
+    sec_over_1p5 = float(np.sum(dt_w[np.abs(errs) > 1.5]) * 3600.0)
+    midday = (st_arr == 2) & (t_hr >= 9.0) & (t_hr <= 16.0)
+    midday_max_err = float(np.max(np.abs(th_arr[midday] - tg_arr[midday])))
     wall_s = time.perf_counter() - wall0
-    print(f"  {label}: RMS={rms_err:.3f} deg, MAX={max_err:.3f} deg, Starts={starts}, Energy={energy_J/3600:.2f} Wh, wall={wall_s:.1f}s")
+    print(f"  {label}: RMS={rms_err:.3f} deg, MAX={max_err:.3f} deg ({sec_over_1p5:.1f}s >1.5°; midday max={midday_max_err:.3f}°), Starts={starts}, Energy={energy_J/3600:.2f} Wh, wall={wall_s:.1f}s")
     return {
         "label": label,
         "t_hr": t_hr,
@@ -259,6 +265,8 @@ def run_day_sil(mb: ModbusTcpClient, day_sel: int, slope_mode: int, label: str) 
         "state": st_arr,
         "rms_err_deg": round(rms_err, 4),
         "max_err_deg": round(max_err, 4),
+        "midday_max_err_deg": round(midday_max_err, 4),
+        "seconds_over_1p5_deg": round(sec_over_1p5, 1),
         "starts": int(starts),
         "energy_Wh": round(energy_J / 3600.0, 3),
         "night_end_deg": round(float(th_arr[-1]), 3),
@@ -288,11 +296,12 @@ def run_manual_via_fuxa(mb: ModbusTcpClient) -> dict:
     st_man = 0
     for _ in range(180):
         hb = (hb % 29999) + 1
-        mb.write_registers(0, [_u16(round((y[4] + 0.10) * 100)), 20, _u16(round(abs(last_I) * 100)), 0, 7200, 0, 1, hb, 1])
+        rem_err = abs(25.0 - math.degrees(y[0]))
+        dt_step, ax_m = (0.50, 10) if rem_err > 2.5 else (0.10, 2)
+        mb.write_registers(0, [_u16(round((y[4] + 0.10) * 100)), 20, _u16(round(abs(last_I) * 100)), 0, 7200, 0, ax_m, hb, 1])
         time.sleep(0.055)
         rx = [_i16(x) for x in mb.read_holding_registers(20, count=3).registers]
         st_man, u_cmd = rx[0], rx[1] / 1000.0
-        dt_step = 0.50 if abs(25.0 - math.degrees(y[0])) > 2.0 else 0.25
         y, last_I, _ = step_rk4(y, u_cmd, 2.0, 1.0, dt_step)
         if abs(math.degrees(y[0]) - 25.0) < 0.25 and abs(u_cmd) < 0.01:
             break
@@ -307,24 +316,100 @@ def run_manual_via_fuxa(mb: ModbusTcpClient) -> dict:
     return {"manual_reached_deg": reached, "state_in_manual": st_man, "cmd_after_stop": cmd_stop, "state_after_auto": st_auto}
 
 
-def main():
-    mb = ModbusTcpClient("127.0.0.1", port=502, timeout=2.0)
-    assert mb.connect(), "OpenPLC Modbus TCP not reachable!"
+def run_pacing_check(mb: ModbusTcpClient, duration_s: float = 600.0) -> dict:
+    """Same 10 min of tracking (10:00, +10 deg slope, from -35 deg) in real time and with the 24-hour step scheme.
 
-    print("=== Running E5.2 Closed-Loop Normal Tests (Live OpenPLC + FUXA) ===")
-    nt1 = run_day_sil(mb, day_sel=0, slope_mode=0, label="NT-01 Flat Mar 20")
-    nt2 = run_day_sil(mb, day_sel=0, slope_mode=1, label="NT-02 Sloped +10 deg Mar 20")
-    nt3a = run_day_sil(mb, day_sel=1, slope_mode=1, label="NT-03a Winter Jun 21 (+10 deg)")
-    nt3b = run_day_sil(mb, day_sel=3, slope_mode=1, label="NT-03b Summer Dec 21 (+10 deg)")
-    nt5 = run_manual_via_fuxa(mb)
-    mb.close()
+    Shows whether the faster steps used in the 24-hour runs change the result. Saves tests/e5_python_pacing.json.
+    """
+    def run(fast: bool):
+        hb = reset_plc(mb, -35.0, 600.0, 0, 1)
+        y = np.array([math.radians(-35.0), 0.0, math.radians(-35.0), 0.0, -35.0])
+        rng = np.random.default_rng(42)
+        t, last_I, accel, log = 0.0, 0.0, 1, []
+        starts0 = _i16(mb.read_holding_registers(25, count=1).registers[0])
+        while t < duration_s:
+            incl = round((y[4] + P["incl_offset"] + P["incl_noise"] * rng.standard_normal()) * 100.0) / 100.0
+            hb = (hb % 29999) + 1
+            mb.write_registers(0, [_u16(round(incl * 100)), 20, _u16(round((abs(last_I) + 0.02) * 100)), 0,
+                                   int(round((600.0 + t / 60.0) * 10.0)), 0, accel, hb, 1])
+            time.sleep(0.052)
+            rx = [_i16(x) for x in mb.read_holding_registers(20, count=6).registers]
+            u = rx[1] / 1000.0
+            log.append((t, math.degrees(y[0]), rx[2] / 100.0))
+            moving = abs(u) > 0.001
+            dt, accel = ((0.25, 5) if moving else (IDLE_STEP_S, 10)) if fast else (0.05, 1)
+            if moving:
+                y, last_I, _ = step_rk4(y, u, 2.0, 1.0, dt)
+            else:
+                y[1] = y[3] = 0.0
+                y[4] = math.degrees(y[0])
+                last_I = 0.0
+            t += dt
+        return np.array(log), rx[5] - starts0
+
+    real, starts_real = run(False)
+    fast, starts_fast = run(True)
+    grid = np.arange(0.0, duration_s, 0.5)
+    th = [np.interp(grid, a[:, 0], a[:, 1]) for a in (real, fast)]
+    tg = [np.interp(grid, a[:, 0], a[:, 2]) for a in (real, fast)]
+    settled = grid > 30.0
+    res = {
+        "duration_s": duration_s,
+        "rms_diff_deg": round(float(np.sqrt(np.mean((th[0] - th[1]) ** 2))), 4),
+        "max_diff_deg": round(float(np.max(np.abs(th[0] - th[1]))), 4),
+        "end_diff_deg": round(float(abs(th[0][-1] - th[1][-1])), 4),
+        "starts_real_time": int(starts_real),
+        "starts_24h_scheme": int(starts_fast),
+        "max_error_real_time_deg": round(float(np.max(np.abs(th[0] - tg[0])[settled])), 3),
+        "max_error_24h_scheme_deg": round(float(np.max(np.abs(th[1] - tg[1])[settled])), 3),
+    }
+    (ROOT / "tests" / "e5_python_pacing.json").write_text(json.dumps(res, indent=2), encoding="utf-8")
+    print(f"  Pacing check: {res}")
+    return res
+
+
+def main():
+    if "--pacing-check" in sys.argv:
+        mb = ModbusTcpClient("127.0.0.1", port=502, timeout=2.0)
+        assert mb.connect(), "OpenPLC Modbus TCP not reachable!"
+        run_pacing_check(mb)
+        mb.close()
+        return
+    plot_only = "--plot-only" in sys.argv
+    if plot_only:
+        res = json.loads((ROOT / "tests" / "e5_normal_results.json").read_text(encoding="utf-8"))
+        ts = np.load(ROOT / "tests" / "e5_normal_timeseries.npz")
+        nt1, nt2, nt3a, nt3b = res["nt1_flat_mar20"], res["nt2_slope_mar20"], res["nt3a_jun21"], res["nt3b_dec21"]
+        for d, k in [(nt1, "nt1"), (nt2, "nt2"), (nt3a, "nt3a"), (nt3b, "nt3b")]:
+            d["t_hr"], d["theta"], d["target"], d["state"] = ts[f"{k}_t"], ts[f"{k}_th"], ts[f"{k}_tg"], ts[f"{k}_st"]
+        nt5 = res["nt5_manual"]
+    else:
+        mb = ModbusTcpClient("127.0.0.1", port=502, timeout=2.0)
+        assert mb.connect(), "OpenPLC Modbus TCP not reachable!"
+
+        print("=== Running E5.2 Closed-Loop Normal Tests (Live OpenPLC + FUXA) ===")
+        nt1 = run_day_sil(mb, day_sel=0, slope_mode=0, label="NT-01 Flat Mar 20")
+        nt2 = run_day_sil(mb, day_sel=0, slope_mode=1, label="NT-02 Sloped +10 deg Mar 20")
+        nt3a = run_day_sil(mb, day_sel=1, slope_mode=1, label="NT-03a Winter Jun 21 (+10 deg)")
+        nt3b = run_day_sil(mb, day_sel=3, slope_mode=1, label="NT-03b Summer Dec 21 (+10 deg)")
+        nt5 = run_manual_via_fuxa(mb)
+        mb.close()
+
+        # Save full 24h time series so plots can be inspected or regenerated without re-running 12 min
+        np.savez_compressed(
+            ROOT / "tests" / "e5_normal_timeseries.npz",
+            nt1_t=nt1["t_hr"], nt1_th=nt1["theta"], nt1_tg=nt1["target"], nt1_st=nt1["state"],
+            nt2_t=nt2["t_hr"], nt2_th=nt2["theta"], nt2_tg=nt2["target"], nt2_st=nt2["state"],
+            nt3a_t=nt3a["t_hr"], nt3a_th=nt3a["theta"], nt3a_tg=nt3a["target"], nt3a_st=nt3a["state"],
+            nt3b_t=nt3b["t_hr"], nt3b_th=nt3b["theta"], nt3b_tg=nt3b["target"], nt3b_st=nt3b["state"],
+        )
 
     # Load NT-04 pacing results if already generated by MATLAB
     nt4_path = ROOT / "tests" / "e5_nt4_pacing.json"
     nt4 = json.loads(nt4_path.read_text(encoding="utf-8")) if nt4_path.exists() else {}
 
-    # Plot E5.2 Evidence Figure
-    fig, axes = plt.subplots(2, 2, figsize=(14.5, 8.6), dpi=150)
+    # Plot E5.2 evidence figure. The error axis is scaled from the data, so no peak can be cut off.
+    fig, axes = plt.subplots(2, 2, figsize=(14.5, 8.8), dpi=150)
 
     axes[0, 0].plot(nt1["t_hr"], nt1["target"], "k--", lw=1.1, label="PLC Target (Flat)")
     axes[0, 0].plot(nt1["t_hr"], nt1["theta"], "#1f77b4", lw=1.7, label=f"Flat Mar 20 (RMS {nt1['rms_err_deg']:.2f}°, {nt1['starts']} starts)")
@@ -334,15 +419,19 @@ def main():
     axes[0, 0].set_title("NT-01 & NT-02: Full 24h Live SiL (Flat vs. +10° Slope, Mar 20)")
     axes[0, 0].legend(fontsize=8)
 
-    for r, col in [(nt2, "#d62728"), (nt3a, "#2ca02c"), (nt3b, "#1f77b4")]:
-        m = (r["state"] == 2) & (r["t_hr"] > 6.3) & (r["t_hr"] < 17.8)
-        axes[0, 1].plot(r["t_hr"][m], r["theta"][m] - r["target"][m], color=col, lw=1.0, alpha=0.85, label=r["label"])
-    axes[0, 1].axhline(1.5, color="k", ls=":", lw=1, label="REQ-02 Max (±1.5°)")
-    axes[0, 1].axhline(-1.5, color="k", ls=":", lw=1)
-    axes[0, 1].set_xlim(6.0, 18.0); axes[0, 1].set_ylim(-2.0, 2.0); axes[0, 1].grid(True, alpha=0.3)
+    worst = max(1.5, *(r["max_err_deg"] for r in (nt1, nt2, nt3a, nt3b)))
+    for r, col in [(nt1, "#64748b"), (nt2, "#d62728"), (nt3a, "#2ca02c"), (nt3b, "#1f77b4")]:
+        trk = np.where(r["state"] == 2)[0]
+        t_sr = r["t_hr"][trk[0]]
+        m = (r["state"] == 2) & (r["t_hr"] >= t_sr + 0.05)
+        axes[0, 1].plot(r["t_hr"][m], r["theta"][m] - r["target"][m], color=col, lw=1.0, alpha=0.85,
+                        label=f"{r['label']} (max {r['max_err_deg']:.2f}°)")
+    axes[0, 1].axhline(1.5, color="k", ls=":", lw=1.1, label="REQ-02 Max Limit (±1.5°)")
+    axes[0, 1].axhline(-1.5, color="k", ls=":", lw=1.1)
+    axes[0, 1].set_xlim(5.5, 18.5); axes[0, 1].set_ylim(-2.4 * worst, 1.6 * worst); axes[0, 1].grid(True, alpha=0.3)
     axes[0, 1].set_xlabel("Simulated Local Time [h]"); axes[0, 1].set_ylabel("Tracking Error [°]")
-    axes[0, 1].set_title("NT-02 & NT-03: Lead-Step Closed-Loop Tracking Error")
-    axes[0, 1].legend(fontsize=8)
+    axes[0, 1].set_title("NT-01 to NT-03: Tracking Error (full range)")
+    axes[0, 1].legend(fontsize=7.3, loc="lower center", ncol=2)
 
     axes[1, 0].plot(nt3a["t_hr"], nt3a["theta"], "#2ca02c", lw=1.8, label=f"Jun 21 Winter ({nt3a['starts']} starts, {nt3a['energy_Wh']:.2f} Wh)")
     axes[1, 0].plot(nt2["t_hr"],  nt2["theta"],  "#1f77b4", lw=1.7, label=f"Mar 20 Equinox ({nt2['starts']} starts, {nt2['energy_Wh']:.2f} Wh)")
@@ -364,7 +453,7 @@ def main():
     axes[1, 1].set_xticks(x); axes[1, 1].set_xticklabels(names)
     axes[1, 1].set_ylim(0, 145); axes[1, 1].grid(True, axis="y", alpha=0.3)
     axes[1, 1].set_ylabel("Daily Motor Starts")
-    axes[1, 1].set_title("REQ-04 & REQ-02 Summary (Lead-Step Deadband 1.20° / 0.90°)")
+    axes[1, 1].set_title("REQ-04 & REQ-02 Summary (Lead-Step Deadband 1.20° / 0.75°)")
     axes[1, 1].legend(fontsize=8)
 
     fig.tight_layout()

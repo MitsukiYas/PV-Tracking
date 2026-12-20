@@ -240,6 +240,39 @@ def test_e1_4_sloped_backtracking_matches_pvlib_and_prevents_shading(day_key):
     assert shaded_ignored.max() > 0.35, "Expected significant shading when slope is ignored"
 
 
+def test_e1_4_sloped_backtracking_rate_and_req05_audit():
+    """Measure sloped (+10 deg) angular rate across all 4 seasons (Review Finding 4.3 / REQ-05).
+
+    On flat ground, |dtheta/dt| stays strictly < 3.0 deg/min (REQ-05 met).
+    On a +10 deg West-down slope with clamp_sub_slope=True, the arccos exit knee at morning
+    backtracking completion briefly reaches 4.5-5.3 deg/min for 1-2 min (still << 30 deg/min
+    actuator slew limit, zero step discontinuities, but transiently above the 3.0 deg/min
+    REQ-05 target — documented honestly as Not Met transiently in docs/requirements.md).
+    """
+    for day_key, date_str in REPRESENTATIVE_DAYS.items():
+        times = _day_times(date_str, freq="1min")
+        sp = get_pvlib_solar_position(times, DEFAULT_SITE)
+        ang = compute_backtracking_angle(
+            sp["apparent_zenith"],
+            sp["azimuth"],
+            gcr=DEFAULT_TRACKER.gcr,
+            cross_axis_tilt=DEFAULT_TRACKER.cross_axis_tilt,
+            axis_tilt=0.0,
+            axis_azimuth=180.0,
+            max_angle=DEFAULT_TRACKER.max_angle,
+            min_elevation=DEFAULT_TRACKER.min_elevation,
+            night_stow=0.0,
+            clamp_sub_slope=True,
+        )
+        day_mask = sp["apparent_elevation"].to_numpy() >= DEFAULT_TRACKER.min_elevation
+        diffs = np.abs(np.diff(ang[day_mask]))
+        max_rate = float(diffs.max())
+        mins_over_3 = int(np.sum(diffs > 3.0))
+        # Physical smoothness bound (<< 30 deg/min actuator slew) and narrow transient window (<= 5 min)
+        assert max_rate < 6.0, f"{day_key}: unexpected discontinuity {max_rate:.2f} deg/min"
+        assert 1 <= mins_over_3 <= 5, f"{day_key}: expected brief 1-5 min morning knee >3 deg/min, got {mins_over_3}"
+
+
 def test_e1_4_plc_lookup_table_interpolation_accuracy(tmp_path):
     """1-minute INT (0.01 deg) PLC table tracks continuous sloped curve within 0.05 deg MAE even at 30 s midpoints."""
     df = build_plc_lookup_tables(

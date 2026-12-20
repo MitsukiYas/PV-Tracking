@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import threading
 import time
 import pandas as pd
@@ -143,7 +142,7 @@ def test_e4_alarms_ack_and_csv_export(plant_sim, tmp_path):
     assert r_ack.status_code == 200
 
     # Export recorded trends and alarm history to CSV
-    daq_csv, alm_csv = export_daq_csv(Path("scada/exports"), minutes_back=15)
+    daq_csv, alm_csv = export_daq_csv(tmp_path, minutes_back=15)
     assert daq_csv.exists() and alm_csv.exists()
     df_daq = pd.read_csv(daq_csv)
     df_alm = pd.read_csv(alm_csv)
@@ -153,3 +152,22 @@ def test_e4_alarms_ack_and_csv_export(plant_sim, tmp_path):
     # Restore calm wind cleanly after test
     plant_sim["wind_dms"] = 20
     plant_sim["incl_cdeg"] = 153
+
+
+def test_e4_hmi_widgets_are_bound_the_way_fuxa_expects():
+    """The FUXA client silently ignores widgets that break these rules, and the API tests above cannot see it."""
+    from scada.build_fuxa_project import build_project
+
+    project = build_project()
+    tags = project["devices"]["d_openplc"]["tags"]
+    prefix = {"svg-ext-html_button": "B-HXB_", "svg-ext-html_input": "I-HXI_", "svg-ext-html_chart": "D-HXC_"}
+    for view in project["hmi"]["views"]:
+        svg = view["svgcontent"]
+        for item in view["items"].values():
+            assert f'<g id="{item["id"]}"' in svg, f"{item['id']} has no drawing"
+            if item["type"] in prefix:
+                assert f'id="{prefix[item["type"]]}{item["id"]}"' in svg, f"{item['id']} is not bound"
+            for ev in item["property"].get("events", []):
+                assert all(isinstance(p["value"], str) for p in ev["actoptions"]["params"]), f"{item['id']}: button would fail"
+            for act in item["property"].get("actions", []):
+                assert act["variableId"] in tags

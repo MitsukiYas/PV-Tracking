@@ -1,7 +1,8 @@
 """Solar position calculation and independent astronomical validation (Task E1.1).
 
-Site: Planta Solar Fotovoltaica Yura S.A., Arequipa, Peru (Southern Hemisphere,
-linked to Pedro Yasuda's PUCP thesis Fig. 1.2; Km 26 Carretera a Yura, 31.05 MWp).
+Site climate reference: Yura, Arequipa, Peru (-16.268° S, -71.686° W, 2,530 m;
+Southern Hemisphere climate inspired by Pedro Yasuda's PUCP thesis region).
+Terrain slope (+10.0° West-down) and HSAT tracker geometry are hypothetical design assumptions.
 
 References:
   - Reda, I., & Andreas, A. (2004). "Solar Position Algorithm for Solar Radiation
@@ -25,7 +26,7 @@ import pvlib
 @dataclass(frozen=True)
 class SiteConfig:
     name: str = "Yura_Arequipa_Peru"
-    latitude: float = -16.268     # degrees (16°16'05" S, Yura S.A. plant area)
+    latitude: float = -16.268     # degrees (16°16'05" S, Yura/Arequipa climate reference)
     longitude: float = -71.686    # degrees (71°41'11" W)
     altitude_m: float = 2530.0    # meters above sea level (~2500-2530 m, Yura)
     timezone: str = "America/Lima"  # UTC-5, no DST

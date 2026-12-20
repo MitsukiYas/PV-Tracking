@@ -1,0 +1,15 @@
+{
+  "duration_s": 120.0,
+  "dt_s": 0.005,
+  "n_samples": 1201,
+  "theta_rms_diff_deg": 0.001824,
+  "theta_max_diff_deg": 0.003642,
+  "incl_rms_diff_deg": 0.003639,
+  "current_rms_diff_A": 0.005039,
+  "current_max_diff_A": 0.17414,
+  "power_rms_diff_W": 0.120926,
+  "simulink_max_theta_deg": 15.5622,
+  "python_max_theta_deg": 15.5626,
+  "simulink_min_theta_deg": -11.5944,
+  "python_min_theta_deg": -11.5957
+}

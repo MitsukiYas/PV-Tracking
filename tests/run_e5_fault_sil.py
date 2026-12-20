@@ -1,6 +1,6 @@
-"""Closed-loop live SiL Fault & Safety Test Suite (Task E5.3: FT-01 through FT-08).
+"""Closed-loop live SiL Fault & Safety Test Suite (Task E5.3: FT-01 through FT-09).
 
-Executes all 8 fault scenarios against LIVE OpenPLC Runtime v4 (127.0.0.1:502)
+Executes all 9 fault scenarios against LIVE OpenPLC Runtime v4 (127.0.0.1:502)
 and LIVE FUXA SCADA (http://127.0.0.1:8081), including real Docker container
 stop/start for FT-05 (SCADA loss) and FT-07 (PLC restart).
 
@@ -26,8 +26,10 @@ from pymodbus.client import ModbusTcpClient
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tests"))
+sys.path.insert(0, str(ROOT))
 
 from run_e5_normal_sil import P, step_rk4, _u16, _i16
+from scada.export_scada_csv import export_daq_csv
 
 FIG_DIR = ROOT / "tests" / "figures"
 FIG_DIR.mkdir(parents=True, exist_ok=True)
@@ -120,8 +122,8 @@ def _clean_start(mb: ModbusTcpClient, th_deg: float | None = None, t_min: float 
 
 
 def ft01_wind_gust_hysteresis_dwell(mb: ModbusTcpClient) -> dict:
-    """FT-01: 19 m/s opposing gust stow (<= 130 s), 12-15 m/s anti-chattering, 600 s dwell recovery."""
-    hb, th0 = _clean_start(mb, th_deg=45.0, t_min=900.0)  # 15:00 (+45 deg West)
+    """FT-01: 19 m/s opposing stow from the +55 deg travel limit, 15 min of 12-15 m/s wind, 600 s dwell."""
+    hb, th0 = _clean_start(mb, th_deg=55.0, t_min=960.0)  # 16:00, target held at +55 deg West
     y = np.array([math.radians(th0), 0.0, math.radians(th0), 0.0, th0], dtype=float)
     last_I = 0.0
 
@@ -133,7 +135,7 @@ def ft01_wind_gust_hysteresis_dwell(mb: ModbusTcpClient) -> dict:
     while t_sim < 150.0:
         hb = (hb % 29000) + 1
         wind = 2.0 if t_sim < 2.0 else 19.0
-        _write_plant(mb, y[4] + 0.10, wind, abs(last_I) + 0.02, 0, 900.0, 0, 5, hb, 1)
+        _write_plant(mb, y[4] + 0.10, wind, abs(last_I) + 0.02, 0, 960.0, 0, 5, hb, 1)
         time.sleep(0.055)
         rx = _read_plc(mb)
         t_log.append(t_sim); th_log.append(math.degrees(y[0])); w_log.append(wind); st_log.append(rx["state"])
@@ -145,17 +147,26 @@ def ft01_wind_gust_hysteresis_dwell(mb: ModbusTcpClient) -> dict:
         y, last_I, _ = step_rk4(y, rx["cmd"], wind, +1.0, 0.25)
         t_sim += 0.25
 
-    # Part B: Anti-chattering (wind oscillates 12.0 <-> 15.0 m/s for 60 s sim; must STAY in state 3)
-    osc_states = []
-    for k in range(20):
-        wind_osc = 12.0 if (k % 2 == 0) else 15.0
+    # Part B: 15 simulated minutes of wind alternating 12 / 15 m/s every 10 s (REQ-08), plant physics running.
+    # Must stay in state 3 and the motor must not restart.
+    OSC_S = 900.0
+    osc_states, osc_theta = [], []
+    starts_before_osc = rx["starts"]
+    t_osc = 0.0
+    while t_osc < OSC_S:
+        t_next = time.perf_counter() + 0.055
+        wind_osc = 12.0 if int(t_osc // 10) % 2 == 0 else 15.0
         hb = (hb % 29000) + 1
-        _write_plant(mb, y[4], wind_osc, 0.02, 0, 900.0, 0, 20, hb, 1)
-        time.sleep(0.055)
+        _write_plant(mb, y[4] + 0.10, wind_osc, abs(last_I) + 0.02, 0, 960.0, 0, 20, hb, 1)
+        y, last_I, _ = step_rk4(y, rx["cmd"], wind_osc, +1.0, 1.0)
+        time.sleep(max(0.0, t_next - time.perf_counter()))
         rx = _read_plc(mb)
-        osc_states.append(rx["state"])
+        osc_states.append(rx["state"]); osc_theta.append(math.degrees(y[0]))
+        t_osc += 1.0
         t_sim += 1.0
         t_log.append(t_sim); th_log.append(math.degrees(y[0])); w_log.append(wind_osc); st_log.append(rx["state"])
+    osc_motor_starts = rx["starts"] - starts_before_osc
+    osc_max_abs_deg = round(max(abs(v) for v in osc_theta), 2)
 
     # Part C: Drop wind to 6.0 m/s -> must hold 600 s simulated dwell (at accel_x=60 -> 60 s sim/s wall = 10 s wall)
     t_dwell0 = time.perf_counter()
@@ -164,7 +175,7 @@ def ft01_wind_gust_hysteresis_dwell(mb: ModbusTcpClient) -> dict:
     rem_mid = None
     for step in range(250):
         hb = (hb % 29000) + 1
-        _write_plant(mb, y[4], 6.0, 0.02, 0, 900.0, 0, 60, hb, 1)
+        _write_plant(mb, y[4], 6.0, 0.02, 0, 960.0, 0, 60, hb, 1)
         time.sleep(0.052)
         rx = _read_plc(mb)
         dwell_sim = (time.perf_counter() - t_dwell0) * 60.0
@@ -179,12 +190,16 @@ def ft01_wind_gust_hysteresis_dwell(mb: ModbusTcpClient) -> dict:
             break
 
     passed = (detect_s is not None and detect_s <= 0.5 and stow_s is not None and stow_s <= 130.0
-              and all(s == 3 for s in osc_states) and recovered_at_s is not None and 560.0 <= recovered_at_s <= 640.0)
-    print(f"  FT-01 Wind Gust/Hysteresis/Dwell: detect={detect_s}s, stow={stow_s}s (<=130s), osc_all_stow={all(s==3 for s in osc_states)}, dwell_rem_init={dwell_start_rem}s -> exit={recovered_at_s}s -> {'PASS' if passed else 'FAIL'}")
+              and all(s == 3 for s in osc_states) and osc_motor_starts == 0 and osc_max_abs_deg <= 1.0 and recovered_at_s is not None and 560.0 <= recovered_at_s <= 640.0)
+    print(f"  FT-01 Wind Gust/Hysteresis/Dwell: detect={detect_s}s, stow={stow_s}s (<=130s), osc_all_stow={all(s==3 for s in osc_states)} over {t_osc:.0f}s ({osc_motor_starts} motor starts, max |angle| {osc_max_abs_deg} deg), dwell_rem_init={dwell_start_rem}s -> exit={recovered_at_s}s -> {'PASS' if passed else 'FAIL'}")
     return {
         "passed": passed,
         "gust_detect_s": detect_s,
+        "stow_start_deg": round(th0, 1),
         "opposing_stow_time_s": stow_s,
+        "oscillating_wind_sim_s": t_osc,
+        "oscillating_wind_motor_starts": osc_motor_starts,
+        "oscillating_wind_max_abs_deg": osc_max_abs_deg,
         "anti_chatter_all_state3": all(s == 3 for s in osc_states),
         "dwell_rem_at_150s": rem_mid,
         "dwell_exit_sim_s": recovered_at_s,
@@ -321,17 +336,41 @@ def ft03_sensor_faults(mb: ModbusTcpClient) -> dict:
 
 
 def ft04_hard_limit(mb: ModbusTcpClient) -> dict:
-    """FT-04: Hard limit switch West (+60 deg) -> immediate motor cut and FAULT."""
-    hb, _ = _clean_start(mb, th_deg=None, t_min=960.0)
-    t0 = time.perf_counter()
-    hb = (hb % 29000) + 1
-    _write_plant(mb, 60.0, 2.0, 4.0, 2, 960.0, 0, 1, hb, 1)  # bit1 = West hard limit
-    time.sleep(0.065)
-    dt_ms = round((time.perf_counter() - t0) * 1000.0, 1)
-    rx = _read_plc(mb)
-    passed = (rx["state"] == 5 and abs(rx["cmd"]) < 0.001 and (rx["alarms"] & 16) == 16)
-    print(f"  FT-04 Hard Limit West: state={rx['state']}, cmd={rx['cmd']}, alarms={rx['alarms']} in {dt_ms} ms -> {'PASS' if passed else 'FAIL'}")
-    return {"passed": passed, "state": rx["state"], "cmd": rx["cmd"], "alarms": rx["alarms"], "detect_wall_ms": dt_ms}
+    """FT-04: Hard limit switch West (+60 deg) -> immediate motor cut and FAULT.
+
+    Ten trials with the motor running. The time runs from just before the Modbus write until the first
+    read that shows FAULT with zero command, so it includes the PLC scan and the Modbus round trips.
+    """
+    times_ms, ok = [], []
+    rx = {}
+    for _ in range(10):
+        hb, th = _clean_start(mb, th_deg=None, t_min=720.0)
+        # Jump the clock so the target moves West, and wait until the motor is really running
+        t0 = time.perf_counter()
+        while time.perf_counter() - t0 < 3.0:
+            hb = (hb % 29000) + 1
+            th += 0.02
+            _write_plant(mb, th, 2.0, 1.5, 0, 900.0, 0, 1, hb, 1)
+            time.sleep(0.03)
+            if _read_plc(mb)["cmd"] >= 0.999:
+                break
+        running = _read_plc(mb)["cmd"] >= 0.999
+        hb = (hb % 29000) + 1
+        t0 = time.perf_counter()
+        _write_plant(mb, 60.0, 2.0, 1.5, 2, 900.0, 0, 1, hb, 1)  # bit1 = West hard limit
+        dt_ms = None
+        while time.perf_counter() - t0 < 0.5:
+            rx = _read_plc(mb)
+            if rx["state"] == 5 and rx["cmd"] == 0.0:
+                dt_ms = (time.perf_counter() - t0) * 1000.0
+                break
+        ok.append(running and dt_ms is not None and dt_ms <= 200.0 and (rx["alarms"] & 16) == 16)
+        times_ms.append(dt_ms if dt_ms is not None else 500.0)
+    passed = all(ok)
+    med, worst = round(float(np.median(times_ms)), 1), round(max(times_ms), 1)
+    print(f"  FT-04 Hard Limit West: 10 trials, response median={med} ms, worst={worst} ms -> {'PASS' if passed else 'FAIL'}")
+    return {"passed": passed, "trials": 10, "state": rx["state"], "cmd": rx["cmd"], "alarms": rx["alarms"],
+            "response_median_ms": med, "response_worst_ms": worst}
 
 
 def ft05_comm_losses(mb: ModbusTcpClient) -> dict:
@@ -368,13 +407,25 @@ def ft05_comm_losses(mb: ModbusTcpClient) -> dict:
             _write_plant(mb, th_b, 2.0, 0.02, 0, 860.0, 0, 1, hb, 1)
             time.sleep(0.10)
 
-        # While SCADA is STILL DOWN, inject 19 m/s wind gust for 1.8 s (> 1.0 s reversal pause) -> PLC must autonomously stow!
-        for _ in range(30):
+        # While SCADA is COMPLETELY STOPPED, inject 19.0 m/s opposing gust and run FULL closed-loop RK4 stow to 0 deg!
+        y_sc = np.array([math.radians(th_b), 0.0, math.radians(th_b), 0.0, th_b], dtype=float)
+        last_I_sc = 0.0
+        t_stow_sc = 0.0
+        auton_stow_time_s = None
+        while t_stow_sc < 140.0:
             hb = (hb % 29000) + 1
-            _write_plant(mb, th_b, 19.0, 0.02, 0, 860.0, 0, 1, hb, 1)
-            time.sleep(0.06)
-        rx_gust = _read_plc(mb)
-        auton_stow_ok = (rx_gust["state"] == 3 and rx_gust["target"] == 0.0 and rx_gust["cmd"] < 0.0)
+            _write_plant(mb, y_sc[4] + 0.10, 19.0, abs(last_I_sc) + 0.02, 0, 860.0, 0, 5, hb, 1)
+            time.sleep(0.052)
+            rx_gust = _read_plc(mb)
+            if rx_gust["state"] == 3 and abs(math.degrees(y_sc[0])) <= 0.5 and abs(rx_gust["cmd"]) < 0.01:
+                auton_stow_time_s = round(t_stow_sc, 2)
+                break
+            y_sc, last_I_sc, _ = step_rk4(y_sc, rx_gust["cmd"], 19.0, +1.0, 0.25)
+            t_stow_sc += 0.25
+        auton_stow_end_deg = round(math.degrees(y_sc[0]), 2)
+        auton_stow_ok = (rx_gust["state"] == 3 and rx_gust["target"] == 0.0
+                         and auton_stow_time_s is not None and auton_stow_time_s <= 130.0
+                         and abs(auton_stow_end_deg) <= 0.5)
     finally:
         start_proc = subprocess.Popen(["docker", "start", "fv-fuxa-scada"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
@@ -394,13 +445,17 @@ def ft05_comm_losses(mb: ModbusTcpClient) -> dict:
     passed = (plant_trip_s is not None and 2.5 <= plant_trip_s <= 4.2
               and scada_warn_s is not None and scada_warn_s <= 16.0
               and state_when_warn == 2 and auton_stow_ok and scada_recovered)
-    print(f"  FT-05 Comm Loss: plant_HB_trip={plant_trip_s}s, FUXA_stop_warn={scada_warn_s}s (state={state_when_warn}), auton_stow_no_SCADA={auton_stow_ok}, FUXA_recovered={scada_recovered} -> {'PASS' if passed else 'FAIL'}")
+    print(f"  FT-05 Comm Loss: plant_HB_trip={plant_trip_s}s, FUXA_stop_warn={scada_warn_s}s (state={state_when_warn}), "
+          f"full_stow_no_SCADA={auton_stow_time_s}s (from {th_b:.1f}° -> {auton_stow_end_deg}°), FUXA_recovered={scada_recovered} -> {'PASS' if passed else 'FAIL'}")
     return {
         "passed": passed,
         "plant_hb_trip_s": plant_trip_s,
         "scada_warn_s": scada_warn_s,
         "state_during_scada_loss": state_when_warn,
         "autonomous_wind_stow_without_scada": auton_stow_ok,
+        "autonomous_stow_start_deg": round(th_b, 2),
+        "autonomous_stow_end_deg": auton_stow_end_deg,
+        "autonomous_stow_time_s": auton_stow_time_s,
         "scada_auto_recovered": scada_recovered,
     }
 
@@ -535,10 +590,180 @@ def ft08_dual_fault_wind_and_jam(mb: ModbusTcpClient) -> dict:
     }
 
 
+def ft09_limit_escape(mb: ModbusTcpClient) -> dict:
+    """FT-09: leave a pressed limit switch (cmd 9). The plant starts resting on the switch, closed loop.
+
+    For each side: reset is rejected (5), escape without alarm ACK is rejected (7), then ACK + escape moves
+    the row slowly away, stops by itself clear of the switch, and reset returns to TRACKING. Then, on the
+    West switch: the escape stops on overcurrent, on a blocked row, if the opposite switch also reads pressed
+    and if the SCADA is stopped. A switch that reads pressed at mid-travel is rejected.
+    """
+    ACC, DT = 5, 0.25
+
+    def limit_bits(y):
+        deg = math.degrees(y[0])
+        return 1 if deg <= -60.0 else (2 if deg >= 60.0 else 0)
+
+    def cycle(st, curr=None, frozen=False, step=True, bits=None):
+        st["hb"] = (st["hb"] % 29000) + 1
+        i_meas = abs(st["I"]) + 0.02 if curr is None else curr
+        _write_plant(mb, st["y"][4] + 0.10, 2.0, i_meas, limit_bits(st["y"]) if bits is None else bits,
+                     960.0, 0, ACC, st["hb"], 1)
+        time.sleep(0.052)
+        rx = _read_plc(mb)
+        if step and not frozen:
+            st["y"], st["I"], _ = step_rk4(st["y"], rx["cmd"], 2.0, 1.0, DT)
+        return rx
+
+    def press(side):
+        hb, _ = _clean_start(mb, th_deg=None, t_min=960.0)
+        th = side * 60.10
+        st = {"y": np.array([math.radians(th), 0.0, math.radians(th), 0.0, th]), "I": 0.0, "hb": hb}
+        for _ in range(6):
+            rx = cycle(st)
+        return st, rx
+
+    def command(st, code):
+        seq = (_i16(mb.read_holding_registers(11, count=1).registers[0]) + 1) % 29000 + 1
+        mb.write_registers(10, [code, seq])
+        for _ in range(8):
+            rx = cycle(st)
+            if rx["cmd_ack"] == seq:
+                break
+        return rx
+
+    out, trace = {}, {}
+    for name, side, bit in [("west", 1, 16), ("east", -1, 8)]:
+        st, rx = press(side)
+        tripped = rx["state"] == 5 and rx["alarms"] & bit and rx["cmd"] == 0.0
+        rej_reset = command(st, 7)["reject_code"]
+        rej_no_ack = command(st, 9)["reject_code"]
+        still = abs(abs(math.degrees(st["y"][0])) - 60.10) < 0.15
+        command(st, 8)
+        rx = command(st, 9)
+        acc = rx["reject_code"]
+        t, t_log, th_log, cmd_log, sw_log = 0.0, [], [], [], []
+        max_cmd, wrong_dir = 0.0, False
+        while t < 60.0:
+            t_log.append(t); th_log.append(math.degrees(st["y"][0])); sw_log.append(limit_bits(st["y"]) != 0)
+            rx = cycle(st)
+            cmd_log.append(rx["cmd"])
+            max_cmd = max(max_cmd, abs(rx["cmd"]))
+            wrong_dir |= rx["cmd"] * side > 0
+            t += DT
+            if not (rx["flags"] & 128):
+                break
+        end_deg = math.degrees(st["y"][0])
+        state_after, cmd_after = rx["state"], rx["cmd"]
+        command(st, 7)
+        rec = None
+        for _ in range(80):
+            rx = cycle(st)
+            if rx["state"] == 2:
+                rec = 2
+                break
+        out[name] = {
+            "reset_reject_while_pressed": rej_reset, "escape_reject_without_ack": rej_no_ack,
+            "escape_reject_after_ack": acc, "max_drive_pu": max_cmd, "time_s": round(t, 2),
+            "end_deg": round(end_deg, 2), "state_after_escape": state_after, "recovered_state": rec,
+        }
+        out[name]["passed"] = bool(tripped and still and rej_reset == 5 and rej_no_ack == 7 and acc == 0
+                                   and not wrong_dir and 0.29 <= max_cmd <= 0.31 and t < 40.0
+                                   and 57.0 <= abs(end_deg) <= 58.5 and state_after == 5 and cmd_after == 0.0 and rec == 2)
+        trace[name] = {"t": t_log, "theta": th_log, "cmd": cmd_log, "switch": sw_log}
+
+    # Overcurrent during the escape: aborts within the 2 s overcurrent delay
+    st, _ = press(1)
+    command(st, 8); command(st, 9)
+    abort_s, t = None, 0.0
+    while t < 10.0:
+        rx = cycle(st, curr=16.0, frozen=True)
+        t += DT
+        if not (rx["flags"] & 128):
+            abort_s = round(t, 2)
+            break
+    out["overcurrent_abort_s"] = abort_s
+    oc_ok = abort_s is not None and abort_s <= 3.5 and rx["cmd"] == 0.0 and rx["state"] == 5 and rx["alarms"] & 1
+
+    # Row blocked without overcurrent: the frozen-inclinometer check stops it
+    st, _ = press(1)
+    command(st, 8); command(st, 9)
+    blocked_s, t = None, 0.0
+    while t < 60.0:
+        rx = cycle(st, frozen=True)
+        t += DT
+        if not (rx["flags"] & 128):
+            blocked_s = round(t, 2)
+            break
+    out["blocked_row_stop_s"] = blocked_s
+    bl_ok = blocked_s is not None and blocked_s <= 42.0 and rx["cmd"] == 0.0
+
+    # Opposite switch also reads pressed (wiring fault): stops at once
+    st, _ = press(1)
+    command(st, 8)
+    moving = command(st, 9)["flags"] & 128
+    for _ in range(3):
+        rx = cycle(st, bits=3)
+    out["opposite_switch_stops"] = bool(moving and not (rx["flags"] & 128) and rx["cmd"] == 0.0)
+
+    # SCADA lost during the escape (real docker stop, real time): stops before the 2 deg margin is reached
+    st, _ = press(1)
+    command(st, 8)
+    moving = command(st, 9)["flags"] & 128
+    stop_proc = subprocess.Popen(["docker", "stop", "-t", "1", "fv-fuxa-scada"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    scada_stop_s = None
+    t0 = t_prev = time.perf_counter()
+    try:
+        while time.perf_counter() - t0 < 30.0:
+            st["hb"] = (st["hb"] % 29000) + 1
+            _write_plant(mb, st["y"][4] + 0.10, 2.0, abs(st["I"]) + 0.02, limit_bits(st["y"]), 960.0, 0, 1, st["hb"], 1)
+            time.sleep(0.04)
+            rx = _read_plc(mb)
+            now = time.perf_counter()
+            st["y"], st["I"], _ = step_rk4(st["y"], rx["cmd"], 2.0, 1.0, now - t_prev)
+            t_prev = now
+            if not (rx["flags"] & 128):
+                scada_stop_s = round(now - t0, 2)
+                break
+        out["scada_loss_stop_s"] = scada_stop_s
+        out["scada_loss_stop_deg"] = round(math.degrees(st["y"][0]), 2)
+        scada_ok = bool(moving and scada_stop_s is not None and (rx["alarms"] & 256) and rx["cmd"] == 0.0)
+        out["scada_loss_stops"] = scada_ok
+    finally:
+        stop_proc.wait(timeout=30)
+        subprocess.run(["docker", "start", "fv-fuxa-scada"], check=True, capture_output=True)
+
+    # Switch reads pressed at mid-travel (+20 deg): not plausible, so no movement
+    hb, _ = _clean_start(mb, th_deg=None, t_min=720.0)
+    st = {"y": np.array([math.radians(20.0), 0.0, math.radians(20.0), 0.0, 20.0]), "I": 0.0, "hb": hb}
+    mb_seq = None
+    for _ in range(4):
+        cycle(st, bits=2, step=False)
+    rejects = []
+    for code in (8, 9):
+        mb_seq = (_i16(mb.read_holding_registers(11, count=1).registers[0]) + 1) % 29000 + 1
+        mb.write_registers(10, [code, mb_seq])
+        for _ in range(8):
+            rx = cycle(st, bits=2, step=False)
+            if rx["cmd_ack"] == mb_seq:
+                break
+        rejects.append(rx["reject_code"])
+    out["mid_travel_switch_reject_code"] = rejects[1]
+    mid_ok = rejects[1] == 7 and rx["cmd"] == 0.0
+
+    passed = bool(out["west"]["passed"] and out["east"]["passed"] and oc_ok and bl_ok and mid_ok
+                  and out["opposite_switch_stops"] and scada_ok)
+    print(f"  FT-09 Limit Escape: west={out['west']}, east={out['east']}, overcurrent abort={abort_s}s, "
+          f"blocked row stop={blocked_s}s, opposite switch stops={out['opposite_switch_stops']}, "
+          f"SCADA loss stop={scada_stop_s}s, mid-travel reject={rejects[1]} -> {'PASS' if passed else 'FAIL'}")
+    return {"passed": passed, **out, "trace": trace}
+
+
 def main():
     mb = ModbusTcpClient("127.0.0.1", port=502, timeout=2.0)
     assert mb.connect(), "OpenPLC Modbus TCP not reachable!"
 
+    t_campaign = time.time()
     print("=== Running E5.3 Closed-Loop Fault & Safety Tests (Live OpenPLC + FUXA) ===")
     ft1 = ft01_wind_gust_hysteresis_dwell(mb)
     ft2 = ft02_motor_jam(mb)
@@ -548,31 +773,44 @@ def main():
     ft6 = ft06_invalid_orders(mb)
     ft7 = ft07_midday_plc_restart(mb)
     ft8 = ft08_dual_fault_wind_and_jam(mb)
+    ft9 = ft09_limit_escape(mb)
     # Leave PLC clean in AUTO after fault suite
     _clean_start(mb, th_deg=0.0, t_min=720.0)
     mb.close()
 
-    # Plot 2x2 Fault Evidence Figure
-    fig, axes = plt.subplots(2, 2, figsize=(14.5, 8.6), dpi=150)
+    # Export the SCADA record of this campaign. This is the only place that writes scada/exports/, so the
+    # row counts in the report always belong to this run.
+    time.sleep(2.0)
+    minutes = math.ceil((time.time() - t_campaign) / 60.0)
+    daq_csv, alm_csv = export_daq_csv(ROOT / "scada" / "exports", minutes_back=minutes)
+    scada_export = {
+        "minutes": minutes,
+        "trend_rows": sum(1 for _ in daq_csv.open(encoding="utf-8")) - 1,
+        "alarm_records": sum(1 for _ in alm_csv.open(encoding="utf-8")) - 1,
+    }
+    print(f"  SCADA export: {scada_export}")
+
+    # Plot Fault Evidence Figure
+    fig, axes = plt.subplots(2, 3, figsize=(20.5, 8.6), dpi=140)
 
     # Panel 1: FT-01 Wind Gust Stow + Anti-Chattering + Dwell Exit
     tr1 = ft1["trace"]
     ax = axes[0, 0]
     ax.plot(tr1["t"], tr1["theta"], "#1f77b4", lw=2.0, label="Tracker Angle [°]")
-    ax.set_ylabel("Tracker Angle [°]", color="#1f77b4"); ax.set_ylim(-5, 52); ax.grid(True, alpha=0.3)
+    ax.set_ylabel("Tracker Angle [°]", color="#1f77b4"); ax.set_ylim(-5, 60); ax.grid(True, alpha=0.3)
     ax2 = ax.twinx()
     ax2.plot(tr1["t"], tr1["wind"], "#dc2626", lw=1.2, ls="--", label="Wind Speed [m/s]")
     ax2.plot(tr1["t"], [s * 5 for s in tr1["state"]], "#16a34a", lw=1.4, drawstyle="steps-post", label="PLC State (×5)")
     ax2.set_ylabel("Wind [m/s] / State×5", color="#dc2626"); ax2.set_ylim(0, 26)
     ax.set_xlabel("Simulated Time [s]")
-    ax.set_title(f"FT-01: 19 m/s Opposing Stow ({ft1['opposing_stow_time_s']} s ≤ 130 s), Anti-Chatter & 600 s Dwell")
+    ax.set_title(f"FT-01: Stow from +55°, 19 m/s ({ft1['opposing_stow_time_s']} s), gusts, dwell")
     ax.legend(loc="upper right", fontsize=8); ax2.legend(loc="center right", fontsize=8)
 
     # Panel 2: FT-02 Motor Jam Overcurrent Trip
     tr2 = ft2["trace"]
     ax = axes[0, 1]
     ax.plot(tr2["t"], tr2["current_A"], "#dc2626", lw=2.0, label="Motor Current [A]")
-    ax.axhline(12.0, color="#f59e0b", ls=":", lw=1.3, label="PLC Overcurrent Limit (12 A)")
+    ax.axhline(12.75, color="#f59e0b", ls=":", lw=1.3, label="PLC Overcurrent Limit (12.75 A)")
     ax.set_ylabel("Motor Current [A]"); ax.set_ylim(-1, 18); ax.grid(True, alpha=0.3)
     ax2 = ax.twinx()
     ax2.plot(tr2["t"], tr2["cmd"], "#1f77b4", lw=1.6, ls="--", drawstyle="steps-post", label="Motor Command [pu]")
@@ -595,11 +833,27 @@ def main():
     ax.set_title(f"FT-08: Dual Fault (19 m/s Wind + Jam) → Priority-1 FAULT Override ({ft8['fault_override_s']} s)")
     ax.legend(loc="upper left", fontsize=8); ax2.legend(loc="lower right", fontsize=8)
 
-    # Panel 4: Summary Scorecard of all 8 Fault Tests
-    ax = axes[1, 1]
+    # Panel: FT-09 limit escape
+    tr9 = ft9["trace"]["west"]
+    ax = axes[0, 2]
+    ax.plot(tr9["t"], tr9["theta"], "#1f77b4", lw=2.0, label="Tracker Angle [°]")
+    ax.axhline(60.0, color="#dc2626", ls=":", lw=1.3, label="Limit switch (60°)")
+    ax.axhline(55.0, color="#64748b", ls=":", lw=1.3, label="Software limit (55°)")
+    ax.set_ylabel("Tracker Angle [°]"); ax.set_ylim(54, 61); ax.grid(True, alpha=0.3)
+    ax2 = ax.twinx()
+    ax2.plot(tr9["t"], tr9["cmd"], "#16a34a", lw=1.5, ls="--", drawstyle="steps-post", label="Motor Cmd [pu]")
+    ax2.set_ylabel("Motor Cmd [pu]"); ax2.set_ylim(-1, 1)
+    ax.set_xlabel("Simulated Time Since Escape Command [s]")
+    ax.set_title(f"FT-09: Escape from the West switch at 30 % drive (stops at {ft9['west']['end_deg']}°)")
+    ax.legend(loc="lower left", fontsize=8); ax2.legend(loc="upper right", fontsize=8)
+
+    # Summary scorecard of all fault tests (spans the last two cells)
+    gs = axes[1, 1].get_gridspec()
+    axes[1, 1].remove(); axes[1, 2].remove()
+    ax = fig.add_subplot(gs[1, 1:])
     labels = ["FT-01\nWind/Dwell", "FT-02\nMotor Jam", "FT-03\nSens Faults", "FT-04\nHard Limit",
-              "FT-05\nComm Loss", "FT-06\nBad Orders", "FT-07\nPLC Reboot", "FT-08\nDual Fault"]
-    all_tests = [ft1, ft2, ft3, ft4, ft5, ft6, ft7, ft8]
+              "FT-05\nComm Loss", "FT-06\nBad Orders", "FT-07\nPLC Reboot", "FT-08\nDual Fault", "FT-09\nLimit Escape"]
+    all_tests = [ft1, ft2, ft3, ft4, ft5, ft6, ft7, ft8, ft9]
     vals = [1 if t["passed"] else 0 for t in all_tests]
     colors = ["#16a34a" if v == 1 else "#dc2626" for v in vals]
     y_pos = np.arange(len(labels))
@@ -608,17 +862,18 @@ def main():
         f"Stow {ft1['opposing_stow_time_s']}s, Dwell {ft1['dwell_exit_sim_s']}s",
         f"Trip {ft2['trip_sim_s']}s, Rej={ft2['reset_reject_code_while_active']}",
         f"Frz {ft3['frozen_trip_s']}s, OOR {ft3['incl_oor_trip_s']}s, WindOOR {ft3['wind_oor_trip_s']}s",
-        f"Cut in {ft4['detect_wall_ms']} ms (bit 4)",
+        f"Cut in ≤ {ft4['response_worst_ms']} ms (10 trials)",
         f"Plant {ft5['plant_hb_trip_s']}s, FUXA stop {ft5['scada_warn_s']}s + stow",
         f"GOTO+70 rej={ft6['goto_70_reject_code']}, MAN/wind rej={ft6['manual_in_wind_reject_code']}",
         f"Boot START -> TRACK in {ft7['resumed_tracking_wall_s']}s",
         f"WIND->FAULT in {ft8['fault_override_s']}s (mask {ft8['alarms_at_dual_trip']})",
+        f"W/E escape to {ft9['west']['end_deg']}° / {ft9['east']['end_deg']}°",
     ]
     for i, (v, note) in enumerate(zip(vals, notes)):
         ax.text(3, i, f"{'PASS' if v else 'FAIL'}  |  {note}", va="center", color="white", fontweight="bold", fontsize=8.5)
     ax.set_yticks(y_pos); ax.set_yticklabels(labels, fontsize=8.5)
     ax.set_xlim(0, 105); ax.set_xticks([]); ax.invert_yaxis()
-    ax.set_title(f"E5.3 Closed-Loop Safety Verification Scorecard ({sum(vals)}/8 PASSED)")
+    ax.set_title(f"E5.3 Closed-Loop Safety Verification Scorecard ({sum(vals)}/{len(vals)} PASSED)")
 
     fig.tight_layout()
     fig.savefig(FIG_DIR / "e5_fault_tests.png", dpi=150)
@@ -636,10 +891,12 @@ def main():
         "ft06": _strip(ft6),
         "ft07": _strip(ft7),
         "ft08": _strip(ft8),
+        "ft09": _strip(ft9),
+        "scada_export": scada_export,
         "all_passed": all(t["passed"] for t in all_tests),
     }
     (ROOT / "tests" / "e5_fault_results.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
-    print(f"\nE5.3 Complete: {sum(vals)}/8 PASSED! Saved tests/e5_fault_results.json & tests/figures/e5_fault_tests.png")
+    print(f"\nE5.3 Complete: {sum(vals)}/{len(vals)} PASSED! Saved tests/e5_fault_results.json & tests/figures/e5_fault_tests.png")
     assert results["all_passed"], "One or more E5.3 fault tests failed!"
 
 

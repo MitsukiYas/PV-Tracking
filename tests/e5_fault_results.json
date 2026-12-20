@@ -2,21 +2,25 @@
   "ft01": {
     "passed": true,
     "gust_detect_s": 0.0,
-    "opposing_stow_time_s": 100.0,
+    "stow_start_deg": 55.0,
+    "opposing_stow_time_s": 120.0,
+    "oscillating_wind_sim_s": 900.0,
+    "oscillating_wind_motor_starts": 0,
+    "oscillating_wind_max_abs_deg": 0.29,
     "anti_chatter_all_state3": true,
     "dwell_rem_at_150s": 432,
-    "dwell_exit_sim_s": 601.6
+    "dwell_exit_sim_s": 599.4
   },
   "ft02": {
     "passed": true,
-    "trip_sim_s": 2.09,
+    "trip_sim_s": 2.1,
     "alarms_at_trip": 1,
     "reset_reject_code_while_active": 5,
     "recovered_state": 2
   },
   "ft03": {
     "passed": true,
-    "frozen_trip_s": 5.23,
+    "frozen_trip_s": 5.24,
     "frozen_alarms": 4,
     "incl_oor_trip_s": 0.27,
     "ema_preserved_deg": 1.53,
@@ -25,17 +29,22 @@
   },
   "ft04": {
     "passed": true,
+    "trials": 10,
     "state": 5,
     "cmd": 0.0,
     "alarms": 16,
-    "detect_wall_ms": 66.9
+    "response_median_ms": 29.8,
+    "response_worst_ms": 36.5
   },
   "ft05": {
     "passed": true,
     "plant_hb_trip_s": 3.05,
-    "scada_warn_s": 6.89,
+    "scada_warn_s": 7.5,
     "state_during_scada_loss": 2,
     "autonomous_wind_stow_without_scada": true,
+    "autonomous_stow_start_deg": 37.61,
+    "autonomous_stow_end_deg": -0.26,
+    "autonomous_stow_time_s": 81.25,
     "scada_auto_recovered": true
   },
   "ft06": {
@@ -49,14 +58,51 @@
     "passed": true,
     "booted_in_start": true,
     "max_cmd_during_start": 0.0,
-    "resumed_tracking_wall_s": 2.0
+    "resumed_tracking_wall_s": 1.99
   },
   "ft08": {
     "passed": true,
     "entered_wind_first": true,
-    "fault_override_s": 2.33,
+    "fault_override_s": 2.32,
     "alarms_at_dual_trip": 129,
     "cmd_at_trip": 0.0
+  },
+  "ft09": {
+    "passed": true,
+    "west": {
+      "reset_reject_while_pressed": 5,
+      "escape_reject_without_ack": 7,
+      "escape_reject_after_ack": 0,
+      "max_drive_pu": 0.3,
+      "time_s": 17.0,
+      "end_deg": 57.98,
+      "state_after_escape": 5,
+      "recovered_state": 2,
+      "passed": true
+    },
+    "east": {
+      "reset_reject_while_pressed": 5,
+      "escape_reject_without_ack": 7,
+      "escape_reject_after_ack": 0,
+      "max_drive_pu": 0.3,
+      "time_s": 16.5,
+      "end_deg": -58.0,
+      "state_after_escape": 5,
+      "recovered_state": 2,
+      "passed": true
+    },
+    "overcurrent_abort_s": 2.0,
+    "blocked_row_stop_s": 4.5,
+    "opposite_switch_stops": true,
+    "scada_loss_stop_s": 4.31,
+    "scada_loss_stop_deg": 59.67,
+    "scada_loss_stops": true,
+    "mid_travel_switch_reject_code": 7
+  },
+  "scada_export": {
+    "minutes": 4,
+    "trend_rows": 313,
+    "alarm_records": 88
   },
   "all_passed": true
 }
