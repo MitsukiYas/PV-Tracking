@@ -41,11 +41,11 @@ theta_init_deg = -10.0;   % Initial tracker angle [deg]
 sil_start_min  = 435.0;   % 07:15 local time [min]
 sil_day_sel    = 0;       % 0=Mar20, 1=Jun21, 2=Sep22, 3=Dec21
 sil_slope_mode = 1;       % 0=Flat (0 deg), 1=Sloped (+10 deg)
-sil_accel_x    = 1;       % 1=real-time, 5=5x accelerated
-sil_comm_dt    = 0.25;    % Modbus exchange interval [s simulated]
+sil_accel_x    = 1;       % keep at 1 while connected to the PLC
+sil_comm_dt    = 0.05;    % Modbus exchange interval [s simulated], one PLC scan
 open_system('solar_tracker_sil');
 ```
-Press **Run** in Simulink (or run `model/run_e5_nt4_pacing.m` for `1×`/`5×` Simulink pacing, `.\.venv\Scripts\python.exe tests/run_e5_normal_sil.py` for full 24 h closed-loop normal sweeps, and `.\.venv\Scripts\python.exe tests/run_e5_fault_sil.py` for fault & safety validation).
+Press **Run** in Simulink (`model/run_e5_nt4_pacing.m` repeats the speed comparison of `NT-04`; use `.\.venv\Scripts\python.exe tests/run_e5_normal_sil.py` for the 24-hour tests and `.\.venv\Scripts\python.exe tests/run_e5_fault_sil.py` for the fault tests).
 
 ---
 

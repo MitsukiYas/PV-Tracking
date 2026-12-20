@@ -8,7 +8,12 @@
     "starts": 97,
     "energy_Wh": 4.523,
     "night_end_deg": -0.225,
-    "wall_s": 549.2
+    "wall_s": 549.2,
+    "sunrise_max_err_deg": 3.31,
+    "sunrise_seconds_over_1p5_deg": 16.0,
+    "sunset_max_err_deg": 4.17,
+    "sunset_seconds_over_1p5_deg": 5.5,
+    "rms_err_with_sunrise_deg": 0.6122
   },
   "nt2_slope_mar20": {
     "label": "NT-02 Sloped +10 deg Mar 20",
@@ -19,7 +24,12 @@
     "starts": 90,
     "energy_Wh": 4.849,
     "night_end_deg": -0.216,
-    "wall_s": 548.4
+    "wall_s": 548.4,
+    "sunrise_max_err_deg": 10.0,
+    "sunrise_seconds_over_1p5_deg": 22.5,
+    "sunset_max_err_deg": 29.34,
+    "sunset_seconds_over_1p5_deg": 55.5,
+    "rms_err_with_sunrise_deg": 0.7291
   },
   "nt3a_jun21": {
     "label": "NT-03a Winter Jun 21 (+10 deg)",
@@ -30,7 +40,12 @@
     "starts": 89,
     "energy_Wh": 4.836,
     "night_end_deg": -0.234,
-    "wall_s": 548.1
+    "wall_s": 548.1,
+    "sunrise_max_err_deg": 10.0,
+    "sunrise_seconds_over_1p5_deg": 28.5,
+    "sunset_max_err_deg": 30.59,
+    "sunset_seconds_over_1p5_deg": 58.0,
+    "rms_err_with_sunrise_deg": 0.7916
   },
   "nt3b_dec21": {
     "label": "NT-03b Summer Dec 21 (+10 deg)",
@@ -41,7 +56,12 @@
     "starts": 90,
     "energy_Wh": 4.88,
     "night_end_deg": -0.183,
-    "wall_s": 548.5
+    "wall_s": 548.5,
+    "sunrise_max_err_deg": 10.0,
+    "sunrise_seconds_over_1p5_deg": 28.5,
+    "sunset_max_err_deg": 31.66,
+    "sunset_seconds_over_1p5_deg": 60.0,
+    "rms_err_with_sunrise_deg": 0.6587
   },
   "nt4_pacing": {
     "sim_duration_s": 600,

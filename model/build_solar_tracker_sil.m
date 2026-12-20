@@ -22,7 +22,7 @@ if ~evalin('base', 'exist(''sil_start_min'', ''var'')'),  assignin('base', 'sil_
 if ~evalin('base', 'exist(''sil_day_sel'', ''var'')'),    assignin('base', 'sil_day_sel', 0); end
 if ~evalin('base', 'exist(''sil_slope_mode'', ''var'')'), assignin('base', 'sil_slope_mode', 1); end
 if ~evalin('base', 'exist(''sil_accel_x'', ''var'')'),    assignin('base', 'sil_accel_x', 1); end
-if ~evalin('base', 'exist(''sil_comm_dt'', ''var'')'),    assignin('base', 'sil_comm_dt', 0.25); end
+if ~evalin('base', 'exist(''sil_comm_dt'', ''var'')'),    assignin('base', 'sil_comm_dt', 0.05); end
 
 if bdIsLoaded(mdl), close_system(mdl, 0); end
 mdlPath = fullfile(modelDir, [mdl '.slx']);

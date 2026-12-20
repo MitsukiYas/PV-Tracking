@@ -274,6 +274,25 @@ def run_day_sil(mb: ModbusTcpClient, day_sel: int, slope_mode: int, label: str) 
     }
 
 
+def sunrise_sunset_moves(d: dict) -> dict:
+    """The two repositioning moves that the RMS and maximum error leave out.
+
+    Sunrise: first 3 min of TRACKING, when the row leaves the night position. Sunset: return to 0 deg in NIGHT.
+    """
+    t, err, st = d["t_hr"], np.abs(d["theta"] - d["target"]), d["state"]
+    dt_s = np.diff(t, append=24.0) * 3600.0
+    day = st == 2
+    rise = day & (t < t[day][0] + 0.05)
+    dusk = (st == 1) & (t > 12.0)
+    return {
+        "sunrise_max_err_deg": round(float(err[rise].max()), 2),
+        "sunrise_seconds_over_1p5_deg": round(float(dt_s[rise & (err > 1.5)].sum()), 1),
+        "sunset_max_err_deg": round(float(err[dusk].max()), 2),
+        "sunset_seconds_over_1p5_deg": round(float(dt_s[dusk & (err > 1.5)].sum()), 1),
+        "rms_err_with_sunrise_deg": round(float(np.sqrt((err[day] ** 2 * dt_s[day]).sum() / dt_s[day].sum())), 4),
+    }
+
+
 def run_manual_via_fuxa(mb: ModbusTcpClient) -> dict:
     """NT-05: Switch AUTO -> MANUAL -> GOTO +25 deg -> STOP -> AUTO through FUXA API."""
     hb = reset_plc(mb, 1.53, 720.0, 0, 1)
@@ -408,6 +427,9 @@ def main():
     nt4_path = ROOT / "tests" / "e5_nt4_pacing.json"
     nt4 = json.loads(nt4_path.read_text(encoding="utf-8")) if nt4_path.exists() else {}
 
+    for day in (nt1, nt2, nt3a, nt3b):
+        day.update(sunrise_sunset_moves(day))
+
     # Plot E5.2 evidence figure. The error axis is scaled from the data, so no peak can be cut off.
     fig, axes = plt.subplots(2, 2, figsize=(14.5, 8.8), dpi=150)
 
@@ -430,7 +452,7 @@ def main():
     axes[0, 1].axhline(-1.5, color="k", ls=":", lw=1.1)
     axes[0, 1].set_xlim(5.5, 18.5); axes[0, 1].set_ylim(-2.4 * worst, 1.6 * worst); axes[0, 1].grid(True, alpha=0.3)
     axes[0, 1].set_xlabel("Simulated Local Time [h]"); axes[0, 1].set_ylabel("Tracking Error [°]")
-    axes[0, 1].set_title("NT-01 to NT-03: Tracking Error (full range)")
+    axes[0, 1].set_title("NT-01 to NT-03: Tracking Error (after the 3 min sunrise move)")
     axes[0, 1].legend(fontsize=7.3, loc="lower center", ncol=2)
 
     axes[1, 0].plot(nt3a["t_hr"], nt3a["theta"], "#2ca02c", lw=1.8, label=f"Jun 21 Winter ({nt3a['starts']} starts, {nt3a['energy_Wh']:.2f} Wh)")

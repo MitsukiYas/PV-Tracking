@@ -19,7 +19,7 @@ The site is hypothetical: the climate of Yura (Arequipa, Peru) with an assumed 1
 | Shade between rows, slope-aware vs flat backtracking | 0 vs 667 hours per year | [energy analysis](docs/real_plant_comparison.md) |
 | Annual energy vs a fixed structure | +18.11% | [energy analysis](docs/real_plant_comparison.md) |
 | Annual energy vs flat backtracking | +4.09% (+0.63% to +8.73%, depending on the shading model) | [energy analysis](docs/real_plant_comparison.md) |
-| Tracking error over 24 h, four days | 0.61–0.76° RMS (limit 1.0°) | [normal tests](tests/normal_tests.md) |
+| Tracking error over 24 h, four days, after the sunrise move | 0.61–0.76° RMS (limit 1.0°) | [normal tests](tests/normal_tests.md) |
 | Motor starts | 89–97 per day (limit 120) | [normal tests](tests/normal_tests.md) |
 | Stow from 55° against 19 m/s wind | 120 s (limit 130 s) | [fault tests](tests/fault_tests.md) |
 | Stow with the SCADA stopped | from 38° to 0° in 81 s | [fault tests](tests/fault_tests.md) |
@@ -28,9 +28,9 @@ The site is hypothetical: the climate of Yura (Arequipa, Peru) with an assumed 1
 
 ### Requirements that are not fully met
 
-- **Maximum tracking error (1.5°):** two of the four days reach 1.52° and 1.53°, for 0.3 s or less. The clock value the PLC receives only advances every 6 s.
+- **Maximum tracking error (1.5°):** two of the four days reach 1.52° and 1.53°, for 0.3 s or less. The clock value the PLC receives only advances every 6 s. This leaves out sunrise, when the row takes 16 to 29 s to reach its first position.
 - **Target speed on the slope (3°/min):** it reaches 4.6 to 5.3°/min for one or two minutes when morning backtracking ends. The motor can follow it.
-- **Accelerated Simulink runs (0.5°):** at 5× they differ from real time by 1.12° RMS, so Simulink is only valid with the PLC at real speed. The 24-hour tests use the Python runner, which was checked separately.
+- **Accelerated Simulink runs (0.5°):** at 5× they differ from the 1× run by 1.12° RMS, so Simulink should only be used with the PLC at 1×. Even that run was 28% slower than real time. The 24-hour tests use the Python runner, which was checked separately.
 
 Details are in the [normal test report](tests/normal_tests.md).
 

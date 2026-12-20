@@ -183,11 +183,81 @@ def make_scada_csv_photo():
     plt.close(fig)
 
 
-def capture_fuxa_screens(settle_s: float = 25.0):
-    """Screenshot the running FUXA client (real tag values) through headless Edge.
+class DemoPlant:
+    """Plant loop for the screenshots: a clean PLC start, tracking from 09:00 and one 19 m/s gust at 14:00."""
 
-    Needs the Docker stack up and a plant feeding the PLC, for example tests/run_e5_normal_sil.py.
-    """
+    def __init__(self):
+        import math
+        import sys
+        import threading
+        import time
+        sys.path.insert(0, str(ROOT / "tests"))
+        from pymodbus.client import ModbusTcpClient
+        from run_e5_normal_sil import step_rk4, _i16, _u16
+
+        # A restart clears the last-fault message and the counters left by earlier tests
+        subprocess.run(["docker", "restart", "fv-openplc-runtime"], check=True, capture_output=True)
+        self.t_min, self.state, self.running = 540.0, 0, True
+        self.started = None  # wall time when tracking begins
+
+        def loop():
+            mb = ModbusTcpClient("127.0.0.1", port=502, timeout=2.0)
+            while not mb.connect():
+                time.sleep(0.1)
+            y, current, cmd, hb = None, 0.0, 0.0, 0
+            while self.running:
+                try:
+                    if hb == 0:  # the settings the PLC uses by default, so the screen shows them instead of 0
+                        mb.write_registers(14, [0, 120, 140, 110, 180, 600])
+                    if y is None:
+                        target = _i16(mb.read_holding_registers(36, count=1).registers[0]) / 100.0
+                        ready = hb > 3
+                        y0 = target if ready else 0.0
+                        probe = np.array([math.radians(y0), 0.0, math.radians(y0), 0.0, y0])
+                        y = probe if ready else None
+                    pos = probe if y is None else y
+                    gust = 840.0 <= self.t_min < 845.0
+                    moving = abs(cmd) > 0.001
+                    holding = self.state == 3 and not moving
+                    dt = 0.25 if moving else (3.0 if holding else 6.0)
+                    hb = hb % 29000 + 1
+                    mb.write_registers(0, [_u16(round((pos[4] + 0.10) * 100)), 190 if gust else 30,
+                                           _u16(round((abs(current) + 0.02) * 100)), 0, int(self.t_min * 10), 0,
+                                           5 if moving else (60 if holding else 10), hb, 1])
+                    time.sleep(0.052)
+                    r = mb.read_holding_registers(20, count=2).registers
+                    self.state, cmd = _i16(r[0]), _i16(r[1]) / 1000.0
+                    if y is None or self.state == 0:
+                        continue
+                    if self.started is None:
+                        self.started = time.time()
+                    if abs(cmd) > 0.001:
+                        y, current, _ = step_rk4(y, cmd, 19.0 if gust else 3.0, 1.0, 0.25)
+                    else:
+                        y[1] = y[3] = 0.0
+                        y[4], current = math.degrees(y[0]), 0.0
+                    self.t_min += dt / 60.0
+                except Exception:  # the Modbus server is still starting
+                    mb.close()
+                    time.sleep(0.2)
+                    mb.connect()
+            mb.close()
+
+        self.thread = threading.Thread(target=loop, daemon=True)
+        self.thread.start()
+
+    def wait_until(self, t_min: float):
+        import time
+        while self.t_min < t_min:
+            time.sleep(0.2)
+
+    def stop(self):
+        self.running = False
+        self.thread.join(timeout=5)
+
+
+def capture_fuxa_screens():
+    """Screenshot the running FUXA client (real tag values) through headless Edge. Needs the Docker stack up."""
     import base64
     import shutil
     import tempfile
@@ -202,6 +272,7 @@ def capture_fuxa_screens(settle_s: float = 25.0):
         str(edge), "--headless=new", "--disable-gpu", "--no-first-run", f"--remote-debugging-port={port}",
         f"--remote-allow-origins=http://127.0.0.1:{port}", f"--user-data-dir={profile}",
         "--window-size=1300,860", "about:blank"])
+    plant = None
     try:
         for _ in range(40):
             try:
@@ -222,17 +293,52 @@ def capture_fuxa_screens(settle_s: float = 25.0):
                 if msg.get("id") == n:
                     return msg.get("result", {})
 
-        call("Emulation.setDeviceMetricsOverride", width=1300, height=800, deviceScaleFactor=1, mobile=False)
-        for view, fname in [("Overview", "e4_fuxa_overview_screen.png"),
-                            ("Operation %26 Config", "e4_fuxa_operation_screen.png"),
-                            ("Trends", "e4_fuxa_trends_screen.png")]:
-            call("Page.navigate", url=f"http://127.0.0.1:8081/home?viewName={view.replace(' ', '%20')}")
-            time.sleep(settle_s)
-            png = call("Page.captureScreenshot", format="png")["data"]
-            (OUT / fname).write_bytes(base64.b64decode(png))
+        def open_view(name):
+            call("Page.navigate", url=f"http://127.0.0.1:8081/home?viewName={name}")
+
+        def save(fname):
+            (OUT / fname).write_bytes(base64.b64decode(call("Page.captureScreenshot", format="png")["data"]))
             print(f"Captured {fname}")
+
+        def mouse(kind, x, y, buttons):
+            call("Input.dispatchMouseEvent", type=kind, x=x, y=y, button="left", buttons=buttons, clickCount=1)
+
+        call("Emulation.setDeviceMetricsOverride", width=1300, height=800, deviceScaleFactor=1, mobile=False)
+        plant = DemoPlant()
+        plant.wait_until(560.0)
+        for alarm in requests.get("http://127.0.0.1:8081/api/alarms", timeout=5).json():  # left by earlier tests
+            requests.post("http://127.0.0.1:8081/api/alarmack", json={"params": alarm["name"]}, timeout=5)
+
+        open_view("Overview")
+        plant.wait_until(660.0)
+        save("e4_fuxa_overview_screen.png")
+        open_view("Operation%20%26%20Config")
+        time.sleep(8)
+        save("e4_fuxa_operation_screen.png")
+
+        plant.wait_until(990.0)
+        open_view("Trends")
+        time.sleep(12)
+        # The chart opens on the last 8 hours. Drag over the end of the axis to zoom in on this scenario.
+        share = (time.time() - plant.started - 12.0) / (8 * 3600.0)
+        areas = json.loads(call("Runtime.evaluate", returnByValue=True, expression=(
+            "JSON.stringify([...document.querySelectorAll('.u-over')].map(e => {"
+            "const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height]}))"))["result"]["value"])
+        for x, y, w, h in areas:
+            x0, x1, ym = x + w * (1.0 - share), x + w - 1, y + h / 2
+            mouse("mouseMoved", x0, ym, 0)
+            mouse("mousePressed", x0, ym, 1)
+            for k in range(1, 6):
+                mouse("mouseMoved", x0 + (x1 - x0) * k / 5, ym, 1)
+            mouse("mouseReleased", x1, ym, 0)
+            time.sleep(3)
+        mouse("mouseMoved", 5, 780, 0)
+        time.sleep(2)
+        save("e4_fuxa_trends_screen.png")
         call("Browser.close")
     finally:
+        if plant:
+            plant.stop()
         time.sleep(1)
         proc.terminate()
         shutil.rmtree(profile, ignore_errors=True)
