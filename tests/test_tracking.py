@@ -306,3 +306,44 @@ def test_e1_4_plc_lookup_table_interpolation_accuracy(tmp_path):
         err = np.abs(exact[day] - interp[day])
         assert err.mean() < 0.02, f"{label}: PLC table MAE too high: {err.mean():.4f} deg"
         assert np.percentile(err, 99) < 0.05, f"{label}: PLC table P99 error too high: {np.percentile(err, 99):.4f} deg"
+
+
+# Largest error of the 1-minute tables, at 1 s resolution: slope and flat ground [deg]
+TABLE_MAX_ERROR = {"mar_equinox": (1.45, 0.57), "jun_solstice": (1.99, 0.59), "sep_equinox": (1.73, 0.34), "dec_solstice": (0.97, 0.47)}
+
+
+@pytest.mark.parametrize("day_key", list(REPRESENTATIVE_DAYS))
+def test_e1_4_plc_table_largest_error(day_key):
+    """The P99 above hides the corner where morning backtracking ends. There the target bends inside one minute
+    and the straight line between two table points misses it by up to 2 deg, for less than a minute."""
+    table = pd.read_csv("tracking/plc_angle_table.csv")
+    seconds = np.arange(5 * 3600, 19 * 3600)
+    times = pd.Timestamp(REPRESENTATIVE_DAYS[day_key], tz=DEFAULT_SITE.timezone) + pd.to_timedelta(seconds, unit="s")
+    sp = get_pvlib_solar_position(times, DEFAULT_SITE)
+    day = sp["apparent_elevation"].to_numpy() >= 2.2
+    for name, slope, expected in zip(("sloped", "flat"), (DEFAULT_TRACKER.cross_axis_tilt, 0.0), TABLE_MAX_ERROR[day_key]):
+        exact = compute_backtracking_angle(sp["apparent_zenith"], sp["azimuth"], gcr=DEFAULT_TRACKER.gcr, cross_axis_tilt=slope,
+                                           max_angle=DEFAULT_TRACKER.max_angle, min_elevation=DEFAULT_TRACKER.min_elevation,
+                                           night_stow=0.0, clamp_sub_slope=True)
+        err = np.abs(np.asarray(exact) - np.interp(seconds / 60.0, table["minute_of_day"], table[f"{day_key}_{name}_deg"]))[day]
+        assert abs(err.max() - expected) < 0.02, f"{day_key} {name}: {err.max():.3f} deg"
+        assert (err > 0.5).sum() < 60, "lasts less than a minute"
+
+
+def test_e5_4_direct_light_agrees_with_the_sun():
+    """The DNI of the PVGIS file belongs to HH:00 and its GHI to HH:30. The energy analysis must not mix them."""
+    from tracking.e5_4_real_plant_and_energy import direct_and_diffuse, load_tmy
+    tmy, _ = load_tmy(-16.268, -71.686)
+    tmy.index = pd.date_range("2026-01-01 00:00", periods=len(tmy), freq="1h", tz="UTC")
+    sun = pvlib.solarposition.get_solarposition(tmy.index + pd.Timedelta(minutes=30), -16.268, -71.686, altitude=2530.0)
+    sun.index = tmy.index
+    cos_z = np.cos(np.radians(sun["apparent_zenith"])).clip(lower=0.0)
+    dni, dhi = direct_and_diffuse(tmy["ghi"], tmy["dhi"], sun["apparent_zenith"])
+    morning = sun["azimuth"] < 180.0
+
+    assert (tmy["ghi"] - dni * cos_z - dhi).abs().max() < 0.01
+    assert dni.max() < 1150.0 < tmy["dni"].max()          # clear sky at this altitude: about 1070 W/m2
+    file_ratio = tmy["dni"][morning].sum() / tmy["dni"][~morning].sum()
+    ratio = dni[morning].sum() / dni[~morning].sum()
+    ghi_ratio = tmy["ghi"][morning].sum() / tmy["ghi"][~morning].sum()
+    assert abs(ratio - ghi_ratio) < 0.15 < abs(file_ratio - ghi_ratio)

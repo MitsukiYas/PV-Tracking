@@ -11,8 +11,8 @@
 | **Windows Host** | Windows 11 Pro (Build 26300) | Runs MATLAB/Simulink, OpenPLC Editor/CLI, Python `.venv`, Docker Desktop |
 | **MATLAB & Simulink** | R2026a Update 2 (`26.1`) + **Industrial Communication Toolbox** (`26.1`) + **Simscape** (`26.1`) | Plant simulation & direct Modbus TCP client |
 | **OpenPLC Editor + `openplc-cli`** | v4 (`STruC++ 1.0.0`) | IEC 61131-3 ST editing, compilation, upload & headless debugging |
-| **OpenPLC Runtime v4** | `ghcr.io/autonomy-logic/openplc-runtime:latest` (Docker) | Virtual PLC runtime + built-in Modbus TCP server (`modbus_slave` plugin) |
-| **FUXA SCADA** | `frangoteam/fuxa:latest` (`V.1.3.6-3126`, Docker + `modbus-serial 8.0.19`) | SCADA HMI, alarms, trends, operator commands |
+| **OpenPLC Runtime v4** | `ghcr.io/autonomy-logic/openplc-runtime`, fixed by digest in `docker-compose.yml` | Virtual PLC runtime + built-in Modbus TCP server (`modbus_slave` plugin) |
+| **FUXA SCADA** | `frangoteam/fuxa`, fixed by digest in `scada/Dockerfile.fuxa` (`1.3.7-3126`, Docker + `modbus-serial 8.0.19`) | SCADA HMI, alarms, trends, operator commands |
 | **Docker / Compose** | Docker `29.10.1` / Compose `v5.8.1` | Container orchestration for OpenPLC + FUXA |
 | **Python `.venv`** | Python `3.12.1` (`pvlib 0.16.1`, `pymodbus 3.16.3`, `pytest 9.2.0`) | Tracking algorithm, energy analysis, automated Modbus tests |
 

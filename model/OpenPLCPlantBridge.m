@@ -30,11 +30,13 @@ classdef OpenPLCPlantBridge < matlab.System
             % optionally clear it cleanly once and wait through the 2 s START self-check.
             if obj.AutoResetCommOnStart
                 dmin = mod(round(obj.SimMin * 10.0), 14400);
+                % Until the first step the row does not move. Report it at 1x, so the PLC allows 5 real seconds
+                % for the model to start before it sees a blocked row.
                 th0  = evalin('base', 'theta_init_deg');
                 for k = 1:4
                     obj.HbCount = mod(obj.HbCount, 29999) + 1;
                     write(obj.MbClient, 'holdingregs', 1, ...
-                        [round(th0*100), 20, 100, 0, dmin, double(obj.DaySel), double(obj.AccelX), double(obj.HbCount), double(obj.SlopeMode)], 'int16');
+                        [round(th0*100), 20, 100, 0, dmin, double(obj.DaySel), 1, double(obj.HbCount), double(obj.SlopeMode)], 'int16');
                     pause(0.08);
                 end
                 rx = read(obj.MbClient, 'holdingregs', 21, 8, 'int16');

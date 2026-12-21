@@ -57,6 +57,9 @@ for k = 1:numel(speeds)
     state(k) = round(median(out.yout.getElement(4).Values.Data));
     u = abs(squeeze(out.yout.getElement(5).Values.Data)) > 0.01;
     moves(k) = sum(diff([0; u(:)]) == 1);
+    st = out.yout.getElement(4).Values.Data;
+    fprintf('  states seen: %s\n', mat2str(unique(st)'));
+    assert(state(k) == 2 && all(out.yout.getElement(4).Values.Data(end-10:end) == 2), 'The PLC left TRACKING: run not valid');
     fprintf('  wall %.1f s, %.2f -> %.2f deg, state %d\n', wall(k), th(1, k), th(end, k), state(k));
 end
 clear m;
@@ -80,29 +83,35 @@ writetable(array2table([t_grid round(th, 3)], 'VariableNames', {'t_s', 'theta_1x
 disp(res);
 
 function reset_plc_for_nt4(m, th_deg, t_min)
-    write(m, 'holdingregs', 15, [0, 120, 140, 110, 180, 10], 'int16');
-    for hb = 1:20
-        write(m, 'holdingregs', 1, [round(th_deg*100), 20, 2, 0, round(t_min*10), 0, 60, hb, 1], 'int16');
-        pause(0.055);
-    end
-    seq = mod(double(read(m, 'holdingregs', 12, 1, 'int16')) + 1, 29000) + 1;
-    write(m, 'holdingregs', 11, [6, seq], 'int16'); pause(0.10);
-    seq = seq + 1;
-    write(m, 'holdingregs', 11, [7, seq], 'int16'); pause(0.10);
-    seq = seq + 1;
-    write(m, 'holdingregs', 11, [1, seq], 'int16'); pause(0.10);
+    % Leave the PLC in TRACKING with default settings and no wind wait pending (addresses are 1-based)
     write(m, 'holdingregs', 15, [0, 120, 140, 110, 180, 600], 'int16');
-    t0 = tic; hb = 25;
-    while toc(t0) < 3.5
-        hb = hb + 1;
-        write(m, 'holdingregs', 1, [round(th_deg*100), 20, 2, 0, round(t_min*10), 0, 1, hb, 1], 'int16');
-        st = double(read(m, 'holdingregs', 21, 1, 'int16'));
-        if st == 2, break; end
-        pause(0.07);
+    hb = 0;
+    feed(0, 1); feed(0, 1);
+    command(6);
+    on_target = double(read(m, 'holdingregs', 37, 1, 'int16'));   % table target, so the motor stays off
+    for k = 1:140                                                  % 600 s of calm wind at 120x
+        feed(on_target, 120);
+        if k > 5 && double(read(m, 'holdingregs', 34, 1, 'int16')) == 0, break; end
     end
-    for k = 1:8
-        hb = hb + 1;
-        write(m, 'holdingregs', 1, [round(th_deg*100), 20, 2, 0, round(t_min*10), 0, 1, hb, 1], 'int16');
+    for k = 1:4, feed(on_target, 1); end
+    command(7);
+    t0 = tic;
+    while toc(t0) < 6
+        feed(on_target, 1);
+        if double(read(m, 'holdingregs', 21, 1, 'int16')) == 2, break; end
+    end
+    assert(double(read(m, 'holdingregs', 21, 1, 'int16')) == 2, 'PLC is not in TRACKING');
+    for k = 1:8, feed(round(th_deg * 100), 1); end
+
+    function feed(incl_cdeg, accel)
+        hb = mod(hb, 29000) + 1;
+        write(m, 'holdingregs', 1, [incl_cdeg, 20 + mod(hb, 2), 2, 0, round(t_min * 10), 0, accel, hb, 1], 'int16');
         pause(0.055);
+    end
+
+    function command(code)
+        seq = mod(double(read(m, 'holdingregs', 12, 1, 'int16')) + 1, 29000) + 1;
+        write(m, 'holdingregs', 11, [code, seq], 'int16');
+        feed(0, 1); feed(0, 1);
     end
 end

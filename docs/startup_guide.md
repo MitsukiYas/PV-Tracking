@@ -21,7 +21,7 @@ Verify both containers are **Up**:
 *(Required on first launch or after recreating the OpenPLC container.)*
 ```powershell
 & "$env:LOCALAPPDATA\Programs\openplc-cli\openplc-cli.cmd" upload .\plc\solar_tracker_plc `
-    --host 127.0.0.1 --port 8443 --user openplc --password openplc --yes
+    --host 127.0.0.1 --user openplc --password openplc --create-user --yes
 ```
 Confirm output ends with `PLC started. Upload complete.`
 
@@ -50,6 +50,6 @@ Press **Run** in Simulink (`model/run_e5_nt4_pacing.m` repeats the speed compari
 ---
 
 ## 2. Pacing & Acceleration Guidelines
-* **Interactive / Fault Demos:** Use `PacingRate = 1` (`sil_accel_x = 1`, `sil_comm_dt = 0.05 s`). Do not accelerate Simulink while it is connected to the PLC: at `5×` the motor hunts (`NT-04`, see `tests/normal_tests.md`).
-* **Full 24-Hour Day Runs:** Use the Python RK4 live-SiL runner (`tests/run_e5_normal_sil.py`), which implements the exact `5 ms` equations and parameters from `model/tracker_params.m` (verified against Simulink `tracker_plant.slx` to **`0.0018°` RMS** in `tests/test_plant_parity.py`) against live OpenPLC Modbus scans in about 9 min per simulated 24-hour day. The motor-on steps run at `5×`; `python tests/run_e5_normal_sil.py --pacing-check` compares that scheme with real time (`0.33°` RMS over 10 min, same number of motor starts).
+* **Interactive / Fault Demos:** Use `PacingRate = 1` (`sil_accel_x = 1`, `sil_comm_dt = 0.05 s`). Do not accelerate Simulink while it is connected to the PLC: at `5×` the moves no longer match those at 1× (`NT-04`, see `tests/normal_tests.md`).
+* **24-hour days:** use the Python runner, `python tests/run_e5_normal_sil.py`. It runs five days at the same time on separate PLCs in about 15 minutes, and compares its step scheme with real time (`0.34°` RMS over 10 min).
 * **Watchdog Separation:** Plant (`3.0 s`) and SCADA (`5.0 s`) heartbeat watchdogs run on **wall-clock time**, whereas wind dwell (`600 s`) and fault debounce (`2–5 s`) scale cleanly by `sil_accel_x`.

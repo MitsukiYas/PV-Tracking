@@ -1,0 +1,15 @@
+{
+  "radiation_db": "PVGIS-ERA5",
+  "meteo_db": "ERA5",
+  "year_min": 2005,
+  "year_max": 2023,
+  "use_horizon": true,
+  "horizon_db": "DEM-calculated",
+  "location": {
+    "latitude": -16.268,
+    "longitude": -71.686,
+    "elevation": 2591.0,
+    "irradiance_time_offset": 0.5
+  },
+  "source": "PVGIS, European Commission JRC"
+}

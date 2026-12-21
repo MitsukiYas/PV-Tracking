@@ -23,10 +23,11 @@ DEFAULT_TAGS = [
 ]
 
 
-def export_daq_csv(out_dir: Path, minutes_back: int = 30) -> tuple[Path, Path]:
+def export_daq_csv(out_dir: Path, minutes_back: float = 30, start_ms: int | None = None) -> tuple[Path, Path]:
     out_dir.mkdir(parents=True, exist_ok=True)
     end_ms = int(time.time() * 1000)
-    start_ms = end_ms - minutes_back * 60 * 1000
+    if start_ms is None:
+        start_ms = int(end_ms - minutes_back * 60 * 1000)
 
     # 1. Fetch DAQ historical tag readings via FUXA /api/daq
     query = {"from": start_ms, "to": end_ms, "sids": DEFAULT_TAGS}
@@ -54,7 +55,7 @@ def export_daq_csv(out_dir: Path, minutes_back: int = 30) -> tuple[Path, Path]:
     # 2. Fetch Alarm History via FUXA /api/alarmsHistory
     r_alm = requests.get(
         f"{FUXA_URL}/api/alarmsHistory",
-        params={"query": json.dumps({"start": start_ms, "end": end_ms})},
+        params={"start": start_ms, "end": end_ms},  # FUXA reads them directly; any other form returns the whole history
         timeout=15,
     )
     r_alm.raise_for_status()

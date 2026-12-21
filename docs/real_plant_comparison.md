@@ -26,10 +26,11 @@ Comparing the fleet median of the `220` active rows against our tracking kernel 
 
 1. **Mechanical Travel Limits (`±60.0°`):** Real rows operate between **`-60.09°`** (East morning) and **`+59.80°`** (West afternoon), matching our sign convention (`−` East, `+` West).
 2. **Nighttime / Winter Snow Stow (`+29.79°`):** Unlike our arid-climate `0.0°` flat rest stow, `SR_CO` stows overnight at **`~+30°`**. With January ambient temperatures reaching **`-17.3°C`** (`2024-01-09`), a `30°` tilt prevents snow accumulation.
-3. **Pure True Tracking Only (Scope Limitation):** Throughout all 11 days, `SR_CO` pre-positioned from `+29.8°` directly to `-60.0°` at `06:30`, tracked linearly across midday, held at `+59.7°` in the afternoon, and returned to `+29.8°` stow at `16:00` — **no backtracking was observed**. Consequently, this comparison validates our **solar position and midday true-tracking kinematics**, **not** the sloped-ground backtracking algorithm.
-4. **Full 11-Day Midday Error & 1-Hour Logger Clock Offset (`09:00–13:15`):**
-   - Without shifting the timestamps (`UTC-7` MST, matching pyranometer sunrise/sunset), every single day shows **`23.2°–24.5°` MAE**.
-   - Shifting tracker timestamps by **`-1.00 hour` (`UTC-8`)** collapses the error consistently across **all 11 days**:
+3. **Pure True Tracking Only (Scope Limitation):** Throughout all 11 days, `SR_CO` pre-positioned from `+29.8°` directly to `-60.0°` at `06:30`, tracked linearly across midday, held at `+59.7°` in the afternoon, and returned to `+29.8°` at `15:45–15:50` (logger time). **There is no backtracking:** with a low sun the rows stay within `0.11°` of the East limit, where backtracking would move them about `45°` away. Consequently, this comparison validates our **solar position and midday true-tracking kinematics**, **not** the sloped-ground backtracking algorithm.
+4. **Error at midday, and a 1-hour error in the tracker clock (`09:00–13:15`):**
+   - The two loggers of the plant disagree. The centre of a clear day in the pyranometer data matches local time, `UTC-7`. The tracker angles fit the sun best as `UTC-8`. Both offsets are calculated from the data.
+   - **Without a correction, the error is `23.2°–24.5°` every day.**
+   - Adding **`+1 hour`** to the tracker times brings all the days into agreement:
      - **10 of 11 days (`Jan 1–2, 4–11`):** midday **`MAE = 0.129°–0.233°`** (`RMSE = 0.155°–0.281°`, `bias = -0.02°` to `+0.22°`), confirming a persistent 1-hour tracker-logger clock offset.
      - **`2024-01-03` (`MAE = 1.805°`):** caused by a real `~15-minute` midday fleet excursion from `+40.5°` toward **`+19.5°–21.3°`** (`12:30–12:45`, max deviation `23.0°`, consistent with a brief wind/operational stow) plus a single 5-min step at `10:30`.
 5. **Real-World Fleet Anomalies Observed:**
@@ -41,37 +42,72 @@ Comparing the fleet median of the `220` active rows against our tracking kernel 
 
 ---
 
-## 2. Full-Year (`8,760 h`) Energy Yield & Net Balance — Hypothetical `+10°` Sloped Site (Yura / Arequipa Climate)
+## 2. Energy in a full year: hypothetical site with a 10° slope
 
-> **Site Attribution Note:** Weather data is sourced for the **Yura / Arequipa, Peru climate** (`-16.268° S`, `-71.686° W`, `2,530 m` ASL). The **`+10.0°` West-down cross-axis slope**, `GCR = 0.40`, and `1P` 28-module tracker row are **hypothetical design assumptions** for this simulation study — they do **not** describe the terrain, equipment, or performance of any existing commercial plant.
+> The weather is from Yura (Arequipa, Peru). The slope, the row spacing and the tracker are assumptions of this study. They do not describe any existing plant.
 
-### 2.1 Weather, Performance & Electrical Shading Models
-- **Weather Dataset:** Live **PVGIS TMY** (NSRDB/ERA5 Typical Meteorological Year via `pvlib.iotools.get_pvgis_tmy`): annual GHI = `2,312.4 kWh/m²/yr`, DNI = `2,720.3 kWh/m²/yr`; solar position evaluated at hourly midpoints (`HH:30 UTC`).
-- **Transposition & Ray-Traced Shading:** Hay-Davies sky diffuse (`albedo = 0.25`) + 2D cross-axis ray-traced shading ([`compute_shaded_fraction`](../tracking/target_angle.py)) on the assumed `+10.0°` slope (`W = 2.28 m`, `P_horiz = 5.70 m`, `GCR = 0.40`).
-- **PV System:** 28 × 550 W 1P portrait half-cut modules (`15.4 kWp` row), Faiman cell temperature, `γ_Pmp = -0.35 %/°C`, `14%` PVWatts system losses (`0.86`).
-- **Electrical Shading Sensitivity (Direct Beam Only):** Because a portrait module's bottom-edge shadow hits all three vertical cell strings simultaneously, a landscape 1/3-step model does not match `1P` portrait geometry. We therefore adopt **Half-Cut 1P Portrait** (`50%` beam loss for `0 < f_s ≤ 0.50`, `100%` for `f_s > 0.50`) as the primary electrical model and report the full four-model sensitivity range below.
-- **Actuator Energy:** Annualized from live E5.2 seasonal runs (Python plant model matching Simulink to `0.0018°` RMS): average `4.854 Wh/day` = **`1.772 kWh/yr`** per `15.4 kWp` row.
+### 2.1 Method
 
-### 2.2 Annual Energy Comparison (`+10.0°` Assumed Slope, `GCR = 0.40`, Half-Cut 1P Portrait Primary)
+- **Weather:** PVGIS typical meteorological year for `-16.268°, -71.686°`: radiation from `PVGIS-ERA5` and meteorology from `ERA5`, years 2005 to 2023. The file is saved in [`tracking/pvgis_tmy_yura.csv`](../tracking/pvgis_tmy_yura.csv). Annual GHI 2,312.4 kWh/m².
+- **Direct light:** calculated again from the global and diffuse light of the file, which gives 2,607.1 kWh/m² per year. The reason is in [2.5](#25-an-error-in-the-direct-light-of-the-weather-file).
+- **Light on the panels:** Hay-Davies model, albedo 0.25, and shade between rows calculated geometrically.
+- **Panels:** 28 half-cut modules of 550 W in portrait (15.4 kWp), Faiman cell temperature, -0.35 %/°C.
+- **Losses:** PVWatts v5 default values without the 3% for shading, which is calculated here: soiling 2%, mismatch 2%, wiring 2%, connections 0.5%, light-induced degradation 1.5%, nameplate 1%, availability 3%. Total 11.42%.
+- **Inverter:** constant efficiency of 96%, without clipping. The results are AC.
+- **Own consumption:** motor 1.77 kWh/year (mean of the 24-hour runs on the slope) plus controller 13.1 kWh/year (1.5 W all year, the budget of the electronics specification).
 
-| Configuration | Effective Geometric POA `[kWh/m²/yr]` | Shaded Hours `[h/yr]` | Specific Yield — Geometric `[kWh/kWp/yr]` | Specific Yield — Half-Cut 1P Portrait `[kWh/kWp/yr]` | Row Annual AC Yield (`15.4 kWp`, Half-Cut) `[kWh/yr]` | Gain vs. Fixed Tilt (`16° N`) |
-|---|---|---|---|---|---|---|
-| **Fixed Tilt (`16° N` baseline)** *(best fixed tilt `18° N` = `2,065 kWh/kWp`)* | `2,478.1` | `0` | `2,063.4` | `2,063.4` | `31,776.6` | Baseline (`0.0%`) |
-| **True Tracking (`±55°`, No BT)** | `2,983.2` | `1,057` | `2,458.7` | `2,364.6` | `36,414.5` | `+14.60%` |
-| **Flat Backtracking on `+10°` Slope** | `2,939.6` | `667` | `2,421.8` | `2,341.4` | `36,058.2` | `+13.47%` |
-| **Sloped Backtracking (`+10°`, Ours)** | `2,956.5` | **`0`** | `2,437.1` | **`2,437.1`** | **`37,530.9`** | **`+18.11%`** |
+### 2.2 Results
 
-### 2.3 Sensitivity of Gain Over Flat Backtracking Across Direct-Beam Shading Models
+| Configuration | Shaded hours per year | AC yield, loss proportional to shade (kWh/kWp) | AC yield, half-cut portrait (kWh/kWp) | Row, half-cut (kWh/year) | Gain over fixed |
+|---|---|---|---|---|---|
+| Fixed structure, 16° north | 0 | 1,995.3 | 1,995.3 | 30,728 | – |
+| Tracking without backtracking | 1,057 | 2,394.6 | 2,325.7 | 35,816 | +16.56% |
+| Flat backtracking on the slope | 667 | 2,348.9 | 2,292.2 | 35,299 | +14.88% |
+| **Slope-aware backtracking** | 0 | 2,381.4 | 2,381.4 | 36,673 | +19.35% |
 
-| Direct-Beam Electrical Shading Model | Flat BT on `+10°` `[kWh/kWp/yr]` | Sloped BT (`+10°`) `[kWh/kWp/yr]` | Sloped BT Gain vs. Flat BT | Sloped BT Gain vs. Fixed Tilt (`16° N`) |
-|---|---|---|---|---|
-| **Proportional to shaded area** (linear lower bound) | `2,421.8` | `2,437.1` | **`+0.63%`** | `+18.11%` (invariant) |
-| **Landscape 3-substring step** (`ceil(3·f_s)/3`, landscape ref.) | `2,369.0` | `2,437.1` | **`+2.87%`** | `+18.11%` (invariant) |
-| **Half-Cut 1P Portrait (Primary — 550 W 1P modules)** | `2,341.4` | `2,437.1` | **`+4.09%`** | `+18.11%` (invariant) |
-| **Full-Cell 1P Portrait** (upper-bound penalty) | `2,241.5` | `2,437.1` | **`+8.73%`** | `+18.11%` (invariant) |
+**Net of its own consumption**, the slope-aware tracker produces **5,930 kWh/year more per row than the fixed structure (+19.30%)**. The controller uses about 7 times more energy than the motor. Together they take 0.04% of the production.
 
-### 2.4 Net Energy Balance & Key Takeaways
-1. **Net Gain vs. Fixed Tilt (`16° N`):** Sloped backtracking produces **`+5,754.3 kWh/yr`** gross per `15.4 kWp` row. Subtracting the **`1.772 kWh/yr`** motor load gives **`+5,752.5 kWh/yr` (`+18.11%`)** net per row. Motor consumption is **`0.0047%`** of annual row production (`3,247 : 1` net energy payback).
-2. **Gain vs. Flat Backtracking on `+10°` Slope (`+0.63%` to `+8.73%`, Primary `+4.09%`):** Eliminating all **`667 shaded hours/year`** avoids bypass-diode stress and adds **`+4.09%`** (`+1,472.7 kWh/yr` per `15.4 kWp` row) under the half-cut 1P portrait model (spanning `+0.63%` linear geometric to `+8.73%` full-cell portrait). These are simplified direct-beam shading models and should be interpreted as a bounded range.
+**Left out:** reflection on the glass, light on the back of the panels, and the sky that each row hides from its neighbours. The fixed structure is assumed to have no shade between its rows. So the gain is an estimate, not a yield study.
 
-![Hypothetical +10 deg Sloped Site Annual Energy Yield & Shading Sensitivity](../tracking/figures/e5_4_arequipa_energy_gain.png)
+### 2.3 How the gain depends on the shading model
+
+| Loss caused by shade on the direct light | Gain over flat backtracking |
+|---|---|
+| Proportional to the shaded area | +1.38% |
+| In thirds (modules in landscape) | +3.06% |
+| **Half-cut modules in portrait (the ones assumed)** | **+3.89%** |
+| Full-cell modules in portrait | +7.34% |
+
+These are simplified models of direct light only, so read them as a range. The gain over the fixed structure does not depend on them, because the slope-aware tracker has no shade.
+
+![Annual energy and sensitivity to the shading model](../tracking/figures/e5_4_arequipa_energy_gain.png)
+
+### 2.4 How the gain depends on the slope
+
+10° is a steep case. In the three hilly Spanish plants described by García Salinas et al. (2025, Table 3), at most 0.8% of the tables have an East–West slope above 16% (9.1°), so gentler slopes are also given:
+
+| Ground slope | Gain over fixed | Gain over flat backtracking | Shaded hours with flat backtracking |
+|---|---|---|---|
+| 0° (flat) | +20.75% | 0.00% | 0 |
+| 3° (5%), down towards the West | +20.79% | +2.48% | 681 |
+| 5° (9%), down towards the West | +20.66% | +2.63% | 694 |
+| **10° (18%), down towards the West: the one used here** | +19.35% | +3.89% | 667 |
+| 10° (18%), down towards the East | +17.41% | +2.99% | 720 |
+
+Half-cut modules in portrait. The slope-aware version has no shaded hours in any of these cases.
+
+### 2.5 An error in the direct light of the weather file
+
+PVGIS states that its ERA5 radiation belongs to half past each hour. The global light of the file confirms it: on the clearest days it is symmetric between morning and afternoon only at HH:30. The direct light (DNI) of the same file fits the sun at HH:00 instead. On one clear October morning it gives 1,241 W/m² with the sun at 9.5°, when a clear sky gives about 780, and over the year it is 64% higher in the mornings than in the afternoons.
+
+The first versions of this analysis used it as it was. The direct light is now calculated from the global and diffuse light of the file with the sun at HH:30. The result depends on this choice:
+
+| Direct light used (kWh/m² per year) | Gain over fixed | Gain over flat backtracking |
+|---|---|---|
+| **Calculated from the global and diffuse light of the file (2,607)** | **+19.35%** | **+3.89%** |
+| Estimated from the global light only, Erbs-Driesse model (2,348) | +16.45% | +3.12% |
+| The one of the file, not consistent (2,720) | +18.11% | +4.08% |
+
+A fair reading is **+16% to +19% over the fixed structure, and +3% to +4% over flat backtracking** with half-cut modules. The correction is checked by `test_e5_4_direct_light_agrees_with_the_sun` in [`test_tracking.py`](../tests/test_tracking.py).
+
+**Also corrected on 2026-12-21.** Earlier versions used 14% of losses, which counted shade twice, had no inverter although the table said AC, and left out the controller. The absolute values changed; the percentages between configurations did not.

@@ -41,7 +41,7 @@ stateDiagram-v2
 
 ### Strict Priority Hierarchy
 When multiple triggers occur in the same `50 ms` scan:
-1. **`FAULT`** (Critical safety: overcurrent/stall, inclinometer OOR/frozen, hard limits `±60°`, plant comm loss) — immediate `plc_motor_cmd_pm := 0`.
+1. **`FAULT`** (Critical safety: overcurrent/stall, row not moving, inclinometer out of range, hard limits `±60°`, plant comm loss) — immediate `plc_motor_cmd_pm := 0`.
 2. **`WIND_PROTECTION`** (Structural safety: sustained wind `≥ 14 m/s` `3 s`, gust `≥ 18 m/s`, wind sensor fail-safe, or operator wind-stow order) — overrides `TRACKING`, `NIGHT`, and `MANUAL`.
 3. **`START`** (Boot/restart self-check: `2.0 s` healthy sensors, inactive hard limits, active plant heartbeat before enabling motion).
 4. **`MANUAL`** (Operator setpoint clamped strictly to `[-55.0°, +55.0°]`).
@@ -77,7 +77,7 @@ The command is rejected (code 7) unless the PLC is in `FAULT`, exactly one limit
 
 The escape also stops after 40 s, on `MANUAL_STOP`, on any other critical fault (overcurrent, frozen inclinometer, the opposite switch, loss of the plant), or if the SCADA heartbeat is lost. It is allowed in high wind, because it moves the row towards stow.
 
-`FT-09` tests both sides, the rejections, and the stops on overcurrent, a blocked row, the opposite switch and SCADA loss. `MANUAL_STOP` is tested in `tests/test_plc_live.py`. The 40 s limit is a backstop and has no test of its own, because the frozen-inclinometer check always acts first.
+`FT-09` tests both sides, the rejections, and the stops on overcurrent, a blocked row, the opposite switch and SCADA loss. `MANUAL_STOP` is tested in `tests/test_plc_live.py`. The 40 s limit is a backstop: with the row blocked, the no-movement check stops the escape at 5 s, also with a noisy inclinometer (5 of 5 trials).
 
 ---
 
@@ -85,8 +85,11 @@ The escape also stops after 40 s, on `MANUAL_STOP`, on any other critical fault 
 
 * **Input Filtering:** Exponential moving average with `eff_accel`-scaled coefficient (`α = dt_sim / (150 ms + dt_sim)`, giving `α = 0.25` at `1×` and constant `τ = 150 ms` across accelerated SiL pacing) suppresses `0.05°` MEMS noise before computing `err = target - incl_filt`.
 * **Industrial Lead-Step Deadband (REQ-02 & REQ-04, upgraded in E5.2):**
-  * **Engage threshold:** `|err| >= cfg_deadband_cdeg` (`1.20°` default — strictly greater than `0.40°` backlash + `0.10°` bias + `0.05°` noise).
-  * **Release threshold:** In `TRACKING`, the motor drives **`0.75°` ahead of the moving solar target** (`+ ~0.12°` physical soft-stop coast ≈ `0.87°` lead, clamped to `±55°`), advancing `~2.07°` per burst so daily starts remain **`89–97 ≤ 120`** (`REQ-04`) with **`0.61°–0.76°` RMS error** and a maximum of `1.39°–1.53°` (`REQ-02`, see `tests/normal_tests.md`). In `NIGHT`, `WIND_PROTECTION`, and `MANUAL`, the motor stops centered within **`±0.15°`**.
+  * **Start:** in `TRACKING` the motor starts at `1.20°` of error by default. The operator can set `1.10°` to `1.50°`. Below that the starts get close to 120 per day (`REQ-04`). In the other states it starts at `0.80°`, so the night and wind positions stay within `±1.0°` (`REQ-06`, `REQ-07`).
+  * **Stop:** in `TRACKING` the motor stops ahead of the target by 13/24 of the start threshold (`0.65°` at `1.20°`). Sensor lag, filter and ramp add about `0.27°`. In the other states it stops within `±0.15°`.
+  * **Wait instead of reversing:** if the row is ahead of a target that is still coming towards it, the PLC waits, up to `1.60°` ahead. It reverses as soon as the target turns back.
+  * **Why this rule exists:** between about `-12°` and `-3°` gravity changes side, and the stopped row slides `0.40°` forward across the backlash. It ends about `1.3°` ahead of the target, beyond the start threshold. Without the rule the motor drove it back, it slid again, and the motor started about 50 times between 11:00 and 12:00 (140 to 162 starts per day, over the limit). The earlier tests kept the row still while the motor was off and did not show it.
+  * **Why the lead is proportional:** it used to be fixed at `0.75°`. With a start threshold below about `0.9°`, each stop was already past the next start, and the motor hunted (about 200 starts in 20 minutes).
 * **Backlash & Direction-Reversal Guard:**
   * Because the inclinometer sits on the torque tube **downstream of the worm gearbox**, closed-loop position feedback naturally drives through the `0.40°` backlash until the actual panel reaches the stop threshold.
   * A `1.0 s` (simulated) reversal pause prevents abrupt gear-tooth hammering if target error flips sign immediately after stopping.
@@ -101,13 +104,44 @@ The escape also stops after 40 s, on `MANUAL_STOP`, on any other critical fault 
 | Timer Category | Time Base | Examples |
 |---|---|---|
 | **Communication watchdogs & startup check** | **Wall clock** (`50 ms / scan`, independent of `sim_accel_x`) | Plant HB loss (`3.0 s`), SCADA HB warning (`5.0 s`), startup settle (`2.0 s`), OOR sensor debounce (`0.3–0.5 s`) |
-| **Physical & meteorological timers** | **Simulated clock** (`50 ms × sim_accel_x`, `sim_accel_x ∈ [1, 120]`) | Wind entry (`3.0 s`), wind exit dwell (`600 s`), motor overcurrent (`2.0 s`), frozen inclinometer (`5.0 s`), reversal pause (`1.0 s`) |
+| **Physical & meteorological timers** | **Simulated clock** (`50 ms × sim_accel_x`, `sim_accel_x ∈ [1, 120]`) | Wind entry (`3.0 s`), wind exit wait (`600 s`), motor overcurrent (`2.0 s`), row not moving (`5.0 s`), frozen anemometer (`600 s`), reversal pause (`1.0 s`) |
 
-This separation ensures that accelerating a 24-hour day to `60×` in Phase E5 keeps wind-dwell and fault-detection physics accurate while never causing false Modbus communication watchdogs.
+With this separation the simulation can run faster without tripping the communication watchdogs. It does **not** make every acceleration valid: with Simulink, already at 5× the moves no longer match those at 1× (`NT-04`). The Python tests move the motor at 5× or slower and use higher speeds (20× to 120×) only while the row is stopped or a wait is running.
 
 ---
 
-## 4. Power-Cut / Restart Behavior & SCADA Independence
+## 4. Fault and wind diagnostics: what they see and what they miss
 
-* **Power Cut / Container Restart (`REQ-14`):** OpenPLC always boots into `START` with `plc_motor_cmd_pm = 0`, requiring `2.0 s` of valid plant heartbeat, valid inclinometer range, and inactive hard limits before releasing into automatic operation.
-* **SCADA Off / Disconnected (`REQ-13b`):** If FUXA is closed or `scada_heartbeat` freezes for `≥ 5.0 s` wall time, the PLC sets bit 8 (`SCADA Comm Loss` warning) and **continues autonomous solar tracking, wind stow, and all fault protections without interruption**.
+**Row not moving (bit 2).** With the motor on, the filtered angle must advance `0.25°` in the commanded direction every `5.0 s`. This covers a frozen inclinometer and a blocked row that draws no overcurrent. The earlier check compared raw readings, and the normal sensor noise (`0.05°`) looked like movement, so the fault never came.
+
+**Overcurrent (bit 0).** It only exists while the motor is on. After a jam the motor is off, the current is zero, and the PLC cannot know whether the row is still blocked. `FAULT_RESET` is therefore accepted, and the motor tries again for about 2 s before the next fault (`FT-02`). The operator must check the row before resetting. There is no limit on the number of attempts.
+
+**Anemometer (bit 6).** A reading out of range for `0.5 s`, or exactly the same value above `0.5 m/s` for `600 s` while new data keeps arriving, sends the row to wind protection. When the sensor recovers, the row still waits for `600 s` below the exit threshold.
+
+**Remaining risk:** a sensor stuck near zero looks like calm air, and a sensor that reads low by a constant factor looks normal. In both cases the row would keep tracking in a storm. A real installation needs a second anemometer, or a comparison with the weather station of the plant.
+
+**Settings.** The operator can only make the wind protection stricter: entry `8–14 m/s`, gust up to `18 m/s`, exit `5–11 m/s` and always `3 m/s` below the entry, wait `600–1800 s`. A value outside these ranges is ignored, the default is used, and `plc_cfg_status` (`%MW37`) says which one.
+
+**Cause of the fault (`%MW29`).** The first critical fault is kept until the reset. Rejected commands and less important alarms no longer replace it. If several appear in the same scan, the most critical one is kept.
+
+---
+
+## 5. Restart and SCADA loss
+
+**Restart (`REQ-14`).** The PLC starts in `START` with the motor off. It needs `2.0 s` of tracker heartbeat, a valid inclinometer reading and both limit switches free. `SET_AUTO` does not shorten this check.
+
+**What a restart forgets.** Nothing is stored in permanent memory:
+
+| Lost at a restart | What happens instead |
+|---|---|
+| Operator wind stow (`WIND_STOW_ON`) | **The row goes back to automatic operation.** Do not use this order to protect people working on the row; cut the power and lock it |
+| Latched faults | A fault that is still present is detected again. One that has cleared is forgotten, together with its cause |
+| Wind wait in progress | If the wind is at or above the exit threshold, the row starts stowed and waits the full `600 s`. If it is below, it starts tracking at once |
+| Settings | Defaults are used until the SCADA writes them again |
+| Motor starts of the day, unacknowledged alarms | Start from zero |
+
+`FT-07` checks the restart with healthy sensors, with the inclinometer out of range and in 13 m/s wind.
+
+**SCADA lost (`REQ-13b`).** After `5.0 s` without its heartbeat the PLC raises a warning and keeps tracking and protecting the row.
+
+**SCADA lost in `MANUAL`.** The PLC stays in `MANUAL`: it finishes the move in progress, at most to ±55°, and then waits. Wind and fault protection keep working, but the row does not track the sun again until somebody sends `SET_AUTO`. Going back to automatic by itself could move a row that an operator had stopped on purpose.

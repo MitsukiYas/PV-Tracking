@@ -1,5 +1,5 @@
 """Numerical parity test between Simulink (model/tracker_plant.slx) and the Python RK4 plant copy
-used in tests/run_e5_normal_sil.py and tests/run_e5_fault_sil.py (Review Finding 4.1).
+in tests/sil_loop.py, used by the live tests.
 
 Compares identical 120 s deterministic inputs (calm slew, 20.83 m/s reversing wind hold,
 18 m/s opposing stow, 16 A motor jam) executed in MATLAB R2026a ode4 (dt = 5 ms) vs.
@@ -13,12 +13,13 @@ import math
 from pathlib import Path
 import sys
 import numpy as np
+import pytest
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tests"))
 
-from run_e5_normal_sil import P, plant_ode, step_rk4
+from sil_loop import P, at_rest, plant_ode, step_rk4
 
 
 def run_python_parity_trajectory() -> pd.DataFrame:
@@ -120,6 +121,17 @@ def test_row_stopped_at_55deg_holds_in_storm_but_sees_high_torque():
     assert 0.4 < drift < 0.6
     assert abs(wind_torque(55.0) - 7186) < 20
     assert abs(wind_torque(0.0) - 1143) < 10
+
+
+@pytest.mark.parametrize("wind_kmh", [75, 90, 130])
+def test_stowed_row_holds_at_the_wind_speeds_of_norma_e020(wind_kmh):
+    """REQ-09. 75 km/h is the minimum of Norma E.020 (12.3); 130 km/h is the highest value on its wind map."""
+    y, drift = at_rest(0.0), 0.0
+    for k in range(12):  # 60 s, the wind reverses every 5 s
+        for _ in range(100):
+            y, _, _ = step_rk4(y, 0.0, wind_kmh / 3.6, 1.0 if k % 2 == 0 else -1.0, 0.05)
+            drift = max(drift, abs(math.degrees(y[0])))
+    assert drift <= 0.5
 
 
 if __name__ == "__main__":

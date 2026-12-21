@@ -1,434 +1,336 @@
-"""Live Modbus TCP integration tests for plc/solar_tracker_plc on OpenPLC Runtime v4 (Phase E3).
+"""Live tests of plc/solar_tracker_plc, one behaviour at a time (Tasks E3.2 to E3.4).
 
-Requires fv-openplc-runtime running on 127.0.0.1:502 with plc/solar_tracker_plc uploaded.
-Tests every state transition (E3.2), deadband/backlash/soft-start motor control (E3.3),
-and every protection/alarm/watchdog requirement (E3.4, REQ-01..REQ-15).
+They use a separate PLC (tests/plc_pool.py) if TEST_PLC_HOST is set, and the main one otherwise. The pytest run
+below starts and removes that PLC by itself:
+
+    python -m pytest tests/test_plc_live.py
 """
 
 from __future__ import annotations
 
-import subprocess
-import threading
+import os
+from pathlib import Path
+import sys
 import time
+
 import pytest
-import requests
-from pymodbus.client import ModbusTcpClient
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-def _to_u16(val: int) -> int:
-    return int(val) & 0xFFFF
+import plc_pool
+from sil_loop import Plc, at_rest, clean_start
 
-
-def _to_i16(val: int) -> int:
-    v = int(val) & 0xFFFF
-    return v - 65536 if v >= 32768 else v
-
-
-class PLCHarness:
-    """Thread-safe Modbus TCP test harness maintaining optional Plant & SCADA heartbeats."""
-
-    def __init__(self, host: str = "127.0.0.1", port: int = 502):
-        self.client = ModbusTcpClient(host, port=port, timeout=2.0)
-        assert self.client.connect(), f"Cannot connect to OpenPLC Modbus TCP at {host}:{port}"
-        self.lock = threading.Lock()
-        self.plant_hb_on = True
-        self.scada_hb_on = False
-        self._plant_hb = 1
-        self._scada_hb = 1
-        self._cmd_seq = 1
-        self._stop = False
-        self._thread = threading.Thread(target=self._hb_loop, daemon=True)
-        self._thread.start()
-
-    def _hb_loop(self):
-        while not self._stop:
-            with self.lock:
-                if self.plant_hb_on:
-                    self._plant_hb = (self._plant_hb + 1) % 30000
-                    self.client.write_register(7, self._plant_hb)
-                if self.scada_hb_on:
-                    self._scada_hb = (self._scada_hb + 1) % 30000
-                    self.client.write_register(13, self._scada_hb)
-            time.sleep(0.15)
-
-    def write_plant(
-        self,
-        incl_deg: float = 0.0,
-        wind_ms: float = 2.0,
-        curr_a: float = 1.0,
-        limits: int = 0,
-        time_min: float = 720.0,
-        day_sel: int = 0,
-        accel_x: int = 1,
-        slope_mode: int = 1,
-    ):
-        regs = [
-            _to_u16(round(incl_deg * 100)),
-            _to_u16(round(wind_ms * 10)),
-            _to_u16(round(curr_a * 100)),
-            _to_u16(limits),
-            _to_u16(round(time_min * 10)),
-            _to_u16(day_sel),
-            _to_u16(accel_x),
-        ]
-        with self.lock:
-            self.client.write_registers(0, regs)
-            self.client.write_register(8, _to_u16(slope_mode))
-
-    def write_cfg(
-        self,
-        stow_deg: float = 0.0,
-        deadband_deg: float = 1.20,
-        wind_enter: float = 14.0,
-        wind_exit: float = 11.0,
-        wind_gust: float = 18.0,
-        wind_dwell_s: int = 600,
-    ):
-        regs = [
-            _to_u16(round(stow_deg * 100)),
-            _to_u16(round(deadband_deg * 100)),
-            _to_u16(round(wind_enter * 10)),
-            _to_u16(round(wind_exit * 10)),
-            _to_u16(round(wind_gust * 10)),
-            _to_u16(wind_dwell_s),
-        ]
-        with self.lock:
-            self.client.write_registers(14, regs)
-
-    def send_cmd(self, code: int, manual_sp_deg: float | None = None) -> dict:
-        with self.lock:
-            if manual_sp_deg is not None:
-                self.client.write_register(12, _to_u16(round(manual_sp_deg * 100)))
-            self._cmd_seq = (self._cmd_seq + 1) % 29000 + 1
-            seq = self._cmd_seq
-            self.client.write_registers(10, [_to_u16(code), _to_u16(seq)])
-        # Wait until PLC acknowledges sequence number
-        t0 = time.perf_counter()
-        while time.perf_counter() - t0 < 1.5:
-            st = self.read_plc()
-            if st["cmd_ack_seq"] == seq:
-                return st
-            time.sleep(0.05)
-        return self.read_plc()
-
-    def read_plc(self) -> dict:
-        with self.lock:
-            rr = self.client.read_holding_registers(20, count=17)
-        assert not rr.isError(), f"Modbus read error: {rr}"
-        v = [_to_i16(x) for x in rr.registers]
-        return {
-            "state": v[0],
-            "motor_cmd_pm": v[1],
-            "target_deg": v[2] / 100.0,
-            "incl_filt_deg": v[3] / 100.0,
-            "error_deg": v[4] / 100.0,
-            "motor_starts": v[5],
-            "active_alarms": v[6],
-            "latched_faults": v[7],
-            "unack_alarms": v[8],
-            "last_fault_code": v[9],
-            "last_fault_dmin": v[10],
-            "cmd_ack_seq": v[11],
-            "cmd_reject_code": v[12],
-            "wind_dwell_rem_s": v[13],
-            "mode_flags": v[14],
-            "heartbeat": v[15],
-            "table_target_deg": v[16] / 100.0,
-        }
-
-    def wait_state(self, target_state: int, timeout_s: float = 5.0) -> dict:
-        t0 = time.perf_counter()
-        while time.perf_counter() - t0 < timeout_s:
-            st = self.read_plc()
-            if st["state"] == target_state:
-                return st
-            time.sleep(0.1)
-        return self.read_plc()
-
-    def recover_to_auto(self, time_min: float = 720.0, incl_deg: float = 0.0, accel_x: int = 1) -> dict:
-        self.plant_hb_on = True
-        # First flush any residual wind dwell quickly (10 s dwell @ 60x = 0.17 s wall)
-        self.write_cfg(wind_dwell_s=10)
-        self.write_plant(incl_deg=0.0, wind_ms=2.0, curr_a=1.0, limits=0, time_min=time_min, accel_x=60)
-        self.send_cmd(6)  # MANUAL_WIND_STOW_OFF
-        time.sleep(0.55)
-        self.write_cfg(wind_dwell_s=600)
-        self.write_plant(incl_deg=incl_deg, wind_ms=2.0, curr_a=1.0, limits=0, time_min=time_min, accel_x=accel_x)
-        time.sleep(0.35)
-        self.send_cmd(7)  # FAULT_RESET
-        self.send_cmd(8)  # ALARM_ACK
-        # Wait through START (2 s wall-clock) into NIGHT or TRACKING
-        t0 = time.perf_counter()
-        while time.perf_counter() - t0 < 4.5:
-            st = self.read_plc()
-            if st["state"] in (1, 2):
-                return st
-            if st["state"] == 4:
-                self.send_cmd(1)  # SET_AUTO
-            elif st["state"] == 5 and st["active_alarms"] == 0:
-                self.send_cmd(7)
-            time.sleep(0.15)
-        return self.read_plc()
-
-    def close(self):
-        self._stop = True
-        self._thread.join(timeout=1.0)
-        self.client.close()
+START, NIGHT, TRACKING, WIND, MANUAL, FAULT = range(6)
+AUTO, SET_MANUAL, GOTO, STOP, STOW_ON, STOW_OFF, RESET, ACK, ESCAPE = range(1, 10)
+MIDNIGHT, NOON = 60.0, 720.0
 
 
 @pytest.fixture(scope="module")
 def plc():
-    h = PLCHarness()
-    # Sync initial cmd_seq past whatever PLC currently has
-    st0 = h.read_plc()
-    h._cmd_seq = (st0["cmd_ack_seq"] + 10) % 28000
-    yield h
-    h.recover_to_auto(time_min=720.0, incl_deg=0.0)
-    h.close()
+    host = os.environ.get("TEST_PLC_HOST")
+    if host is None:
+        print(plc_pool.start(9))
+    p = Plc(host or plc_pool.host(9))
+    yield p
+    p.close()
+    if host is None:
+        plc_pool.down([9])
 
 
-def test_01_startup_night_tracking_and_slope_tables(plc: PLCHarness):
-    """Verify START -> NIGHT -> TRACKING -> NIGHT and sloped vs flat table lookup."""
-    st = plc.recover_to_auto(time_min=120.0, incl_deg=0.0)  # 02:00 AM -> NIGHT
-    assert st["state"] == 1, f"Expected NIGHT (1) at 02:00, got {st}"
-    assert abs(st["target_deg"] - 0.0) < 0.05
-
-    # Advance to 07:15 (435 min) on Mar 20 (day_sel=0) with slope_mode=1 (+10 deg)
-    plc.write_plant(incl_deg=-5.30, wind_ms=2.0, time_min=435.0, day_sel=0, slope_mode=1)
-    st = plc.wait_state(2, timeout_s=2.0)
-    assert st["state"] == 2, f"Expected TRACKING (2) at 07:15, got {st}"
-    assert abs(st["table_target_deg"] - (-5.33)) < 0.25, f"Unexpected sloped 07:15 target: {st['table_target_deg']}"
-
-    # Toggle slope_mode=0 (flat ground) -> 07:15 target jumps to ~-37.1 deg!
-    plc.write_plant(incl_deg=-37.1, wind_ms=2.0, time_min=435.0, day_sel=0, slope_mode=0)
-    time.sleep(0.25)
-    st_flat = plc.read_plc()
-    assert abs(st_flat["table_target_deg"] - (-37.1)) < 0.35, f"Unexpected flat 07:15 target: {st_flat['table_target_deg']}"
-
-    # Advance to 20:00 (1200 min) -> NIGHT (1), stow 0.0 deg
-    plc.write_plant(incl_deg=0.0, wind_ms=2.0, time_min=1200.0, day_sel=0, slope_mode=1)
-    st_night = plc.wait_state(1, timeout_s=2.0)
-    assert st_night["state"] == 1
-    assert abs(st_night["target_deg"]) < 0.05
+def reaches(loop, state, seconds):
+    return loop.run(seconds, until=lambda rx: rx["state"] == state) is not None
 
 
-def test_02_deadband_soft_start_and_starts_counter(plc: PLCHarness):
-    """Verify lead-step deadband (1.20 deg start, 0.75 deg lead stop), soft-start ramp, and start counter."""
-    # 07:15 sloped target is ~-5.33 deg
-    plc.recover_to_auto(time_min=435.0, incl_deg=-5.33)
-    time.sleep(0.5)
-    st0 = plc.read_plc()
-    assert st0["state"] == 2
-    assert st0["motor_cmd_pm"] == 0
-    starts_before = st0["motor_starts"]
-
-    # Error = +0.50 deg (< 1.20 deg enter deadband) -> motor MUST stay OFF
-    plc.write_plant(incl_deg=st0["target_deg"] - 0.50, time_min=435.0)
-    time.sleep(0.5)
-    assert plc.read_plc()["motor_cmd_pm"] == 0
-
-    # Error = +2.50 deg (>= 1.20 deg) -> ramps to +1000 pm (West) after optional 1 s reversal pause
-    plc.write_plant(incl_deg=st0["target_deg"] - 2.50, time_min=435.0)
-    t0 = time.perf_counter()
-    st_run = plc.read_plc()
-    while time.perf_counter() - t0 < 2.5:
-        st_run = plc.read_plc()
-        if st_run["motor_cmd_pm"] == 1000:
-            break
-        time.sleep(0.1)
-    assert st_run["motor_cmd_pm"] == 1000, f"Expected +1000 pm Westward, got {st_run}"
-    assert st_run["motor_starts"] == starts_before + 1
-
-    # Bring past +0.85 deg lead-step stop threshold (< 1.20 deg enter) -> EMA filter + soft-stop ramp reaches 0
-    plc.write_plant(incl_deg=st0["target_deg"] + 0.85, time_min=435.0)
-    time.sleep(1.5)
-    assert plc.read_plc()["motor_cmd_pm"] == 0
+# ------------------------------------------------------------------ states
 
 
-def test_03_manual_mode_and_command_validation(plc: PLCHarness):
-    """Verify MANUAL mode, PLC-side +-55 deg limit enforcement, and rejection codes (REQ-15)."""
-    plc.recover_to_auto(time_min=720.0, incl_deg=0.0)
-    st = plc.send_cmd(2)  # SET_MANUAL
-    assert st["state"] == 4 and st["cmd_reject_code"] == 0
+@pytest.mark.parametrize("t_min, state", [(MIDNIGHT, NIGHT), (NOON, TRACKING)])
+def test_normal_state_goes_to_wind_manual_and_fault_and_back(plc, t_min, state):
+    loop = clean_start(plc, t_min=t_min)
+    assert loop.rx["state"] == state
 
-    # Invalid out-of-limits order (+70.0 deg) -> MUST be rejected (code 1)
-    st_rej = plc.send_cmd(3, manual_sp_deg=70.0)
-    assert st_rej["cmd_reject_code"] == 1, f"Expected OutOfLimits (1), got {st_rej}"
-    assert abs(st_rej["target_deg"]) <= 55.0
+    loop.wind = 19.0
+    assert reaches(loop, WIND, 0.5)
+    loop.wind, loop.accel = 5.0, 60
+    assert reaches(loop, state, 700.0)
+    loop.accel = 1
 
-    # Valid manual target (+25.0 deg) -> accepted (code 0), motor drives West (+1000 pm)
-    st_ok = plc.send_cmd(3, manual_sp_deg=25.0)
-    assert st_ok["cmd_reject_code"] == 0 and abs(st_ok["target_deg"] - 25.0) < 0.05
-    time.sleep(0.8)
-    assert plc.read_plc()["motor_cmd_pm"] == 1000
+    assert loop.command(SET_MANUAL)["state"] == MANUAL
+    assert loop.command(AUTO)["state"] == state
 
-    # MANUAL_STOP -> motor stops cleanly
-    plc.send_cmd(4)
-    time.sleep(0.7)
-    assert plc.read_plc()["motor_cmd_pm"] == 0
-
-    # SET_AUTO -> returns to TRACKING
-    st_auto = plc.send_cmd(1)
-    assert st_auto["state"] == 2
+    loop.incl_reading = 99.99
+    assert reaches(loop, FAULT, 0.5) and loop.rx["cmd"] == 0.0
+    loop.incl_reading = None
+    loop.run(0.2)
+    assert loop.command(RESET)["state"] == START
+    assert reaches(loop, state, 2.2)
 
 
-def test_04_wind_protection_override_and_anti_chattering(plc: PLCHarness):
-    """Verify wind gust overrides MANUAL, blocks SET_MANUAL, and enforces exit hysteresis + dwell (REQ-07/08)."""
-    plc.recover_to_auto(time_min=720.0, incl_deg=1.53, accel_x=60)
-    # Use 60 s dwell at 60x acceleration (= 1.0 s wall time) for deterministic fast test
-    plc.write_cfg(wind_dwell_s=60)
-    plc.send_cmd(2)  # Enter MANUAL
-    assert plc.read_plc()["state"] == 4
-
-    # Inject 19.0 m/s gust -> immediate override to WIND_PROTECTION (3), target = 0 deg
-    plc.write_plant(incl_deg=0.0, wind_ms=19.0, time_min=720.0, accel_x=60)
-    st_w = plc.wait_state(3, timeout_s=1.5)
-    assert st_w["state"] == 3
-    assert abs(st_w["target_deg"]) < 0.05
-    assert (st_w["active_alarms"] & 128) != 0  # bit 7 High Wind
-
-    # Operator trying SET_MANUAL during wind protection -> rejected (code 2: BlockedByWind)
-    st_blk = plc.send_cmd(2)
-    assert st_blk["cmd_reject_code"] == 2
-    assert st_blk["state"] == 3
-
-    # Anti-chattering: oscillate wind between 12.0 and 15.0 m/s (above 11.0 exit) -> MUST stay in WIND_PROTECTION
-    for v in [12.5, 14.8, 11.5, 15.0, 12.0]:
-        plc.write_plant(incl_deg=0.0, wind_ms=v, time_min=720.0, accel_x=60)
-        time.sleep(0.3)
-        assert plc.read_plc()["state"] == 3, "Premature exit from WIND_PROTECTION during oscillating wind!"
-
-    # Drop wind to 9.0 m/s (< 11.0 exit) -> exits cleanly after 60 s simulated (1.0 s wall)
-    plc.write_plant(incl_deg=0.0, wind_ms=9.0, time_min=720.0, accel_x=60)
-    st_exit = plc.wait_state(2, timeout_s=3.0)
-    assert st_exit["state"] == 2, f"Did not exit WIND_PROTECTION after dwell: {st_exit}"
-    plc.write_cfg(wind_dwell_s=600)
+def test_sunrise_and_sunset(plc):
+    loop = clean_start(plc, t_min=355.0)
+    assert loop.rx["state"] == NIGHT
+    loop.t_min = 365.0
+    loop.step(); loop.step()
+    assert loop.rx["state"] == TRACKING
+    loop.t_min = 1100.0
+    loop.step(); loop.step()
+    assert loop.rx["state"] == NIGHT and loop.rx["target"] == 0.0
 
 
-def test_05_critical_faults_and_wind_sensor_failsafe(plc: PLCHarness):
-    """Verify overcurrent, incl OOR, incl frozen, hard limit, and wind sensor fail-safe (REQ-10/11/12)."""
-    # 5a. Motor Overcurrent (> 12.75 A for 2.0 s sim @ 10x = 0.2 s wall)
-    # Use incl_deg=1.53 (on-target @ 12:00) so open-loop harness does not trip frozen inclinometer
-    plc.recover_to_auto(time_min=720.0, incl_deg=1.53, accel_x=10)
-    plc.write_plant(incl_deg=1.53, wind_ms=2.0, curr_a=16.0, time_min=720.0, accel_x=10)
-    st = plc.wait_state(5, timeout_s=1.5)
-    assert st["state"] == 5 and st["motor_cmd_pm"] == 0 and (st["latched_faults"] & 1) != 0
-    assert st["last_fault_code"] == 1
-    # Reset while fault still active -> rejected (code 5: FaultStillActive)
-    assert plc.send_cmd(7)["cmd_reject_code"] == 5
-    # Clear current & reset -> recovers safely via START
-    plc.recover_to_auto(time_min=720.0, incl_deg=1.53, accel_x=10)
-
-    # 5b. Inclinometer Out-of-Range (+99.99 deg)
-    plc.write_plant(incl_deg=99.99, wind_ms=2.0, curr_a=1.0, time_min=720.0, accel_x=10)
-    st = plc.wait_state(5, timeout_s=1.5)
-    assert st["state"] == 5 and (st["latched_faults"] & 2) != 0 and st["last_fault_code"] == 2
-    plc.recover_to_auto(time_min=720.0, incl_deg=1.53, accel_x=10)
-
-    # 5c. Inclinometer Frozen while motor commanded (5.0 s sim @ 10x = 0.5 s wall)
-    plc.write_plant(incl_deg=-20.0, wind_ms=2.0, curr_a=1.5, time_min=720.0, accel_x=10)
-    st = plc.wait_state(5, timeout_s=3.0)
-    assert st["state"] == 5 and st["motor_cmd_pm"] == 0 and (st["latched_faults"] & 4) != 0
-    assert st["last_fault_code"] == 3
-    plc.recover_to_auto(time_min=720.0, incl_deg=1.53, accel_x=10)
-
-    # 5d. Hard Limit Switch West (bit1 = 2) -> immediate FAULT
-    plc.write_plant(incl_deg=1.53, wind_ms=2.0, curr_a=1.0, limits=2, time_min=720.0, accel_x=10)
-    st = plc.wait_state(5, timeout_s=1.0)
-    assert st["state"] == 5 and (st["latched_faults"] & 16) != 0 and st["last_fault_code"] == 5
-    plc.recover_to_auto(time_min=720.0, incl_deg=1.53, accel_x=10)
-
-    # 5e. Wind Sensor OOR (99.9 m/s) -> fail-safe WIND_PROTECTION (NOT FAULT, NOT blind tracking!)
-    # Use incl_deg=0.0 at stow and accel_x=1 so slow dwell doesn't trigger frozen fault
-    plc.write_plant(incl_deg=0.0, wind_ms=99.9, curr_a=1.0, time_min=720.0, accel_x=1)
-    st = plc.wait_state(3, timeout_s=1.5)
-    assert st["state"] == 3 and (st["active_alarms"] & 64) != 0 and st["last_fault_code"] == 7
-    assert (st["active_alarms"] & 128) == 0, "Wind OOR must NOT falsely trigger High Wind alarm!"
-    assert abs(st["target_deg"]) < 0.05
-    plc.write_plant(incl_deg=1.53, wind_ms=2.0, curr_a=1.0, time_min=720.0, accel_x=1)
-    assert plc.wait_state(2, timeout_s=2.0)["state"] == 2
+def test_manual_is_left_for_wind_and_for_fault(plc):
+    loop = clean_start(plc)
+    loop.command(SET_MANUAL)
+    loop.wind = 19.0
+    assert reaches(loop, WIND, 0.5)
+    assert loop.command(SET_MANUAL)["reject"] == 2 and loop.rx["state"] == WIND
+    loop = clean_start(plc)
+    loop.command(SET_MANUAL)
+    loop.limits = 2
+    assert reaches(loop, FAULT, 0.2)
 
 
-def test_06_comm_loss_scada_autonomy_vs_plant_fault(plc: PLCHarness):
-    """Verify SCADA comm loss leaves PLC autonomous & safe (REQ-13b), while Plant loss trips FAULT (REQ-13a)."""
-    plc.scada_hb_on = True
-    plc.recover_to_auto(time_min=720.0, incl_deg=1.53, accel_x=1)
-    time.sleep(0.5)
-    assert (plc.read_plc()["mode_flags"] & 32) != 0  # scada_comm_ok
-
-    # If live FUXA container is running, pause it so %MW13 genuinely stops ticking
-    fuxa_was_up = False
-    try:
-        if requests.get("http://127.0.0.1:8081/api/settings", timeout=1.5).status_code == 200:
-            fuxa_was_up = True
-            subprocess.run(["docker", "stop", "fv-fuxa-scada"], check=True, capture_output=True)
-    except Exception:
-        fuxa_was_up = False
-
-    try:
-        # Kill SCADA heartbeat for 5.5 s -> warning bit 8 set, PLC STAYS in TRACKING & still stows on wind gust!
-        plc.scada_hb_on = False
-        time.sleep(5.4)
-        st = plc.read_plc()
-        assert (st["active_alarms"] & 256) != 0, f"Expected SCADA comm warning bit 8, got {st}"
-        assert st["state"] == 2, f"PLC should remain autonomous in TRACKING without SCADA, got {st}"
-
-        # Inject wind gust while SCADA is dead -> PLC MUST still protect the tracker!
-        plc.write_plant(incl_deg=0.0, wind_ms=19.0, time_min=720.0, accel_x=60)
-        plc.write_cfg(wind_dwell_s=20)
-        assert plc.wait_state(3, timeout_s=1.5)["state"] == 3
-        plc.scada_hb_on = True
-        # Keep incl_deg=0.0 while in WIND_PROTECTION dwell (target=0.0) until state exits to TRACKING
-        plc.write_plant(incl_deg=0.0, wind_ms=2.0, time_min=720.0, accel_x=10)
-        assert plc.wait_state(2, timeout_s=3.5)["state"] == 2
-        plc.write_plant(incl_deg=1.53, wind_ms=2.0, time_min=720.0, accel_x=1)
-        plc.write_cfg(wind_dwell_s=600)
-    finally:
-        if fuxa_was_up:
-            subprocess.run(["docker", "start", "fv-fuxa-scada"], check=True, capture_output=True)
-            t_wait = time.perf_counter()
-            while time.perf_counter() - t_wait < 15.0:
-                try:
-                    if requests.get("http://127.0.0.1:8081/api/settings", timeout=1.5).status_code == 200:
-                        break
-                except Exception:
-                    pass
-                time.sleep(0.5)
-
-    # Now kill Plant (Simulink) heartbeat for 3.5 s -> MUST trip FAULT (5), bit 5 (code 6), motor OFF!
-    plc.plant_hb_on = False
-    st_f = plc.wait_state(5, timeout_s=4.2)
-    assert st_f["state"] == 5 and st_f["motor_cmd_pm"] == 0
-    assert (st_f["latched_faults"] & 32) != 0 and st_f["last_fault_code"] == 6
-    plc.scada_hb_on = False
-    plc.recover_to_auto(time_min=720.0, incl_deg=1.53, accel_x=1)
+def test_fault_has_priority_over_wind_and_returns_to_wind(plc):
+    loop = clean_start(plc)
+    loop.wind = 19.0
+    assert reaches(loop, WIND, 0.5)
+    loop.incl_reading = 99.99
+    assert reaches(loop, FAULT, 0.5)
+    loop.incl_reading = None
+    loop.run(0.2)
+    loop.command(RESET)
+    assert reaches(loop, WIND, 2.2), "after START, high wind goes to WIND_PROTECTION"
 
 
-def test_07_limit_escape_needs_ack_and_moves_away(plc: PLCHarness):
-    """Verify cmd 9 (REQ-12): rejected without ACK, slow drive away from the switch, MANUAL_STOP stops it."""
-    plc.scada_hb_on = True  # the escape stops without a SCADA heartbeat, and FUXA may still be restarting after test_06
-    for side, limit_bit, alarm_bit in [(1, 2, 16), (-1, 1, 8)]:
-        plc.recover_to_auto(time_min=720.0, incl_deg=1.53)
-        assert plc.send_cmd(9)["cmd_reject_code"] == 7, "Escape must be rejected outside FAULT"
+def test_set_auto_does_not_shorten_the_start_check(plc):
+    """REQ-14. SET_AUTO in START used to go straight to TRACKING, even with a bad inclinometer."""
+    loop = clean_start(plc)
+    loop.limits = 1
+    reaches(loop, FAULT, 0.2)
+    loop.limits = 0
+    loop.run(0.1)
+    assert loop.command(RESET)["state"] == START
+    assert loop.command(AUTO)["state"] == START
+    t = loop.run(3.0, until=lambda rx: rx["state"] != START)
+    assert loop.rx["state"] == TRACKING and 1.8 <= t <= 2.05
 
-        plc.write_plant(incl_deg=side * 60.1, limits=limit_bit)
-        st = plc.wait_state(5, timeout_s=1.0)
-        assert st["state"] == 5 and (st["active_alarms"] & alarm_bit) and st["motor_cmd_pm"] == 0
+    loop.limits = 1
+    reaches(loop, FAULT, 0.2)
+    loop.limits = 0
+    loop.run(0.1)
+    loop.command(RESET)
+    loop.incl_reading = 99.99
+    loop.command(AUTO)
+    assert loop.run(1.0, until=lambda rx: rx["state"] == TRACKING) is None
+    assert loop.rx["state"] == FAULT
 
-        assert plc.send_cmd(7)["cmd_reject_code"] == 5
-        assert plc.send_cmd(9)["cmd_reject_code"] == 7, "Escape must be rejected before the alarm is acknowledged"
-        assert (plc.send_cmd(8)["unack_alarms"] & alarm_bit) == 0
-        time.sleep(0.2)
-        assert (plc.read_plc()["unack_alarms"] & alarm_bit) == 0, "ACK must not be undone by another alarm change"
 
-        assert plc.send_cmd(9)["cmd_reject_code"] == 0
-        time.sleep(0.4)
-        st = plc.read_plc()
-        assert st["motor_cmd_pm"] == -side * 300 and (st["mode_flags"] & 128) and st["state"] == 5, f"Escape not moving: {st}"
+# ------------------------------------------------------------------ tables, motor control and settings
 
-        assert plc.send_cmd(4)["cmd_reject_code"] == 0
-        time.sleep(0.15)
-        st = plc.read_plc()
-        assert st["motor_cmd_pm"] == 0 and not (st["mode_flags"] & 128)
-    plc.recover_to_auto(time_min=720.0, incl_deg=1.53)
-    plc.scada_hb_on = False
+
+def test_flat_and_sloped_tables(plc):
+    for slope, expected in ((1, -5.33), (0, -37.1)):
+        loop = clean_start(plc, t_min=435.0, slope=slope)
+        assert abs(loop.rx["table"] - expected) < 0.35
+
+
+def test_start_threshold_soft_start_and_counter(plc):
+    loop = clean_start(plc, t_min=600.0)
+    starts, target = loop.rx["starts"], loop.rx["target"]
+    loop.y = at_rest(target - 0.1 - 0.7)  # the row can still settle 0.2 deg inside the backlash
+    loop.run(1.5)
+    assert loop.rx["cmd"] == 0.0 and loop.rx["starts"] == starts
+    loop.y = at_rest(target - 0.1 - 2.5)
+    seen = []
+    loop.run(3.0, until=lambda rx: seen.append(rx["cmd"]) or rx["cmd"] == 1.0)
+    ramp = [c for c in seen if 0.0 < c <= 1.0]
+    assert loop.rx["starts"] == starts + 1 and len(ramp) == 10, "0.5 s ramp at 50 ms per scan"
+    loop.run(12.0, until=lambda rx: rx["cmd"] == 0.0)
+    assert 0.75 <= loop.theta + 0.1 - target <= 1.05, "0.65 deg of lead, plus sensor and filter lag, plus the ramp"
+
+
+@pytest.mark.parametrize("threshold", [110, 120, 150])
+def test_no_hunting_at_any_allowed_threshold(plc, threshold):
+    """A threshold below the lead, which used to be fixed, made the motor hunt: about 200 starts in 20 minutes."""
+    loop = clean_start(plc, t_min=600.0)
+    plc.settings(start=threshold)
+    starts = loop.rx["starts"]
+    loop.clock_runs = True
+    loop.choose_accel = lambda rx: 5 if abs(rx["cmd"]) > 0.001 else 60
+    loop.run(1200.0)
+    plc.settings()
+    assert loop.rx["starts"] - starts <= 4 and loop.rx["cfg_status"] == 0
+
+
+@pytest.mark.parametrize("slope, t_min", [(1, 660.0), (0, 660.0)])
+def test_no_hunting_where_gravity_changes_side(plc, slope, t_min):
+    """From 11:00 to 12:20 the row crosses -14 to +5 deg. When stopped there it slides across the backlash,
+    and the motor used to answer with about 50 starts in that hour."""
+    loop = clean_start(plc, t_min=t_min, slope=slope)
+    starts = loop.rx["starts"]
+    loop.clock_runs = True
+    loop.choose_accel = lambda rx: 5 if abs(rx["cmd"]) > 0.001 else 120
+    worst = 0.0
+    while loop.t < 4800.0:
+        worst = max(worst, abs(loop.step()["target"] - loop.theta))
+    assert loop.rx["starts"] - starts <= 12 and worst <= 1.5, (loop.rx["starts"] - starts, worst)
+
+
+def test_tracking_reverses_when_the_target_does(plc):
+    """The rule above must not delay the end of the travel: the target stops at -55 deg and comes back."""
+    loop = clean_start(plc, t_min=480.0)
+    loop.clock_runs = True
+    loop.choose_accel = lambda rx: 5 if abs(rx["cmd"]) > 0.001 else 120
+    worst = 0.0
+    while loop.t_min < 560.0:
+        worst = max(worst, abs(loop.step()["target"] - loop.theta))
+    assert loop.theta > -46.0 and worst <= 1.8, (loop.theta, worst)
+
+
+@pytest.mark.parametrize("change, code", [({"start": 40}, 2), ({"start": 100}, 2), ({"enter": 250}, 3), ({"leave": 130}, 4),
+                                          ({"gust": 300}, 5), ({"wait": 10}, 6), ({"stow": 4000}, 1)])
+def test_settings_cannot_weaken_the_protection(plc, change, code):
+    loop = clean_start(plc)
+    plc.settings(**change)
+    loop.run(0.2)
+    assert loop.rx["cfg_status"] == code
+    loop.wind = 18.6
+    assert reaches(loop, WIND, 0.5), "the default gust limit is still in use"
+    plc.settings()
+
+
+def test_stow_reaches_one_degree(plc):
+    """REQ-06, REQ-07. At 1.15 deg the row used to stay where it was, because the motor started at 1.20 deg."""
+    loop = clean_start(plc, t_min=MIDNIGHT)
+    loop.y = at_rest(1.15)
+    loop.wind = 19.0
+    loop.run(8.0)
+    assert loop.rx["state"] == WIND and abs(loop.theta) <= 1.0
+
+
+def test_manual_orders(plc):
+    loop = clean_start(plc)
+    assert loop.command(GOTO, 10.0)["reject"] == 4
+    loop.command(SET_MANUAL)
+    assert loop.command(GOTO, 70.0)["reject"] == 1 and abs(loop.rx["target"]) <= 55.0
+    assert loop.command(GOTO, 25.0)["reject"] == 0 and loop.rx["target"] == 25.0
+    loop.run(2.5)
+    assert loop.rx["cmd"] == 1.0
+    loop.command(STOP)
+    loop.run(0.6)
+    assert loop.rx["cmd"] == 0.0
+    assert loop.command(0x7F)["reject"] == 6
+
+
+# ------------------------------------------------------------------ wind
+
+
+def test_wind_needs_three_seconds_below_the_gust_limit(plc):
+    loop = clean_start(plc)
+    loop.wind = 15.5
+    t = loop.run(4.0, until=lambda rx: rx["state"] == WIND)
+    assert 3.0 <= t <= 3.1
+
+
+def test_wait_after_anemometer_fault(plc):
+    """REQ-08. The stow used to end one scan after the sensor recovered, even at 13.5 m/s."""
+    loop = clean_start(plc)
+    loop.wind_reading = 99.9
+    assert reaches(loop, WIND, 0.7) and loop.rx["alarms"] == 64
+    loop.wind_reading, loop.wind, loop.accel = None, 13.5, 60
+    assert loop.run(900.0, until=lambda rx: rx["state"] != WIND) is None
+    loop.wind = 6.0
+    assert 600.0 <= loop.run(700.0, until=lambda rx: rx["state"] == TRACKING) <= 606.0
+
+
+def test_frozen_anemometer_needs_new_data(plc):
+    """The same reading for 600 s is a fault, but a reading that is simply not being updated is not."""
+    loop = clean_start(plc)
+    loop.wind_reading, loop.accel = 6.3, 120
+    loop.run(60.0)
+    time.sleep(8.0)            # nobody writes: the register keeps its value for 960 s at 120x
+    assert plc.read()["alarms"] & 64 == 0
+    loop = clean_start(plc)
+    loop.wind_reading, loop.accel = 6.3, 60
+    assert 600.0 <= loop.run(700.0, until=lambda rx: rx["state"] == WIND) <= 606.0
+
+
+def test_operator_stow(plc):
+    loop = clean_start(plc)
+    loop.command(STOW_ON)
+    assert reaches(loop, WIND, 0.2)
+    loop.command(STOW_OFF)
+    assert reaches(loop, TRACKING, 0.2)
+
+
+# ------------------------------------------------------------------ faults
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_blocked_row_is_detected_with_sensor_noise(plc, seed):
+    """REQ-11. Noise of 0.05 deg used to look like movement, and the fault never came."""
+    loop = clean_start(plc, seed=seed)
+    loop.t_min, loop.current_reading = 900.0, 1.3
+    loop.run(3.0, until=lambda rx: abs(rx["cmd"]) >= 0.5, move=False)
+    assert loop.run(7.0, until=lambda rx: rx["state"] == FAULT, move=False) is not None
+    assert loop.rx["latched"] & 4 and loop.rx["cause"] == 3
+
+
+def test_cause_of_the_fault_is_kept(plc):
+    """A rejected reset used to replace the cause, and two alarms at once kept the less important one."""
+    loop = clean_start(plc)
+    loop.current_reading, loop.wind = 16.0, 19.0
+    assert reaches(loop, FAULT, 2.5)
+    assert loop.rx["cause"] == 1
+    assert loop.command(RESET)["reject"] == 5
+    assert loop.command(SET_MANUAL)["reject"] == 3
+    assert loop.rx["cause"] == 1
+
+    loop = clean_start(plc)
+    loop.limits, loop.wind = 2, 19.0      # limit switch and gust in the same scan
+    loop.step()
+    assert loop.rx["cause"] == 5
+
+
+def test_acknowledge_is_not_undone_by_another_alarm(plc):
+    loop = clean_start(plc)
+    loop.limits = 2
+    reaches(loop, FAULT, 0.2)
+    loop.command(ACK)
+    loop.wind = 19.0
+    loop.run(0.3)
+    assert loop.rx["unack"] & 16 == 0 and loop.rx["unack"] & 128
+
+
+def test_limit_escape_rules(plc):
+    for side, switch in ((1, 2), (-1, 1)):
+        loop = clean_start(plc)
+        assert loop.command(ESCAPE)["reject"] == 7, "only in FAULT"
+        loop.y, loop.limits = at_rest(side * 60.1), switch
+        assert reaches(loop, FAULT, 0.2)
+        assert loop.command(RESET)["reject"] == 5
+        assert loop.command(ESCAPE)["reject"] == 7, "only after the alarm is acknowledged"
+        loop.command(ACK)
+        assert loop.command(ESCAPE)["reject"] == 0
+        loop.run(0.4)
+        assert loop.rx["cmd"] == -0.3 * side and loop.rx["flags"] & 128 and loop.rx["state"] == FAULT
+        loop.command(STOP)
+        assert loop.rx["cmd"] == 0.0 and not loop.rx["flags"] & 128
+
+
+def test_scada_loss_is_only_a_warning(plc):
+    """This PLC has no FUXA, so the test plays its heartbeat (%MW13)."""
+    loop = clean_start(plc)
+    for k in range(20):
+        plc.mb.write_register(13, k + 1)
+        loop.step()
+    t = loop.run(7.0, until=lambda rx: rx["alarms"] & 256)
+    assert 4.9 <= t <= 5.1 and loop.rx["state"] == TRACKING
+    loop.wind = 19.0
+    assert reaches(loop, WIND, 0.5)
+
+
+def test_plant_loss_is_a_fault(plc):
+    loop = clean_start(plc)
+    loop.on = False
+    t = loop.run(4.0, until=lambda rx: rx["state"] == FAULT)
+    assert 3.0 <= t <= 3.1 and loop.rx["cmd"] == 0.0 and loop.rx["cause"] == 6

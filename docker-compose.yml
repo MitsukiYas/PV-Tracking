@@ -1,6 +1,6 @@
 services:
   openplc:
-    image: ghcr.io/autonomy-logic/openplc-runtime:latest
+    image: ghcr.io/autonomy-logic/openplc-runtime@sha256:01190a7eb7409c4ac874d9cc91b469c85c7de94f2fa53aadf3ba403111849095
     container_name: fv-openplc-runtime
     restart: unless-stopped
     ports:

@@ -36,8 +36,13 @@ def _tag(tid: str, name: str, addr_1based: int, divisor: float = 1, daq: bool = 
     return t
 
 
-def _alarm(name: str, bitmask: int, level: str, text: str, group: str, ackmode: str = "ackactive") -> dict:
-    """Create a FUXA bitmask alarm on t_plc_active_alarms (%MW26)."""
+def _alarm(name: str, bitmask: int, level: str, text: str, group: str, ackmode: str = "ackactive", tag: str = "t_plc_active_alarms") -> dict:
+    """Create a FUXA bitmask alarm.
+
+    FUXA checks its alarms once per second, so it must read a value that lasts. Critical faults come from the
+    latched mask (%MW27): some live bits, such as a frozen inclinometer, clear as soon as the motor stops.
+    The SCADA loss comes from the unacknowledged mask (%MW28), because FUXA is off while it is active.
+    """
     sub_off = {"enabled": False, "min": 0, "max": 0, "timedelay": 0, "checkdelay": 1, "text": "", "group": "", "ackmode": "float"}
     sub_on = {
         "enabled": True,
@@ -54,7 +59,7 @@ def _alarm(name: str, bitmask: int, level: str, text: str, group: str, ackmode: 
     alr = {
         "name": name,
         "property": {
-            "variableId": "t_plc_active_alarms",
+            "variableId": tag,
             "variableSrc": "d_openplc",
             "bitmask": bitmask,
         },
@@ -248,6 +253,7 @@ def build_project() -> dict:
         "t_plc_wind_dwell_rem": _tag("t_plc_wind_dwell_rem", "plc_wind_dwell_rem_s", 34, divisor=1),
         "t_plc_mode_flags":     _tag("t_plc_mode_flags",     "plc_mode_flags",       35, divisor=1),
         "t_plc_heartbeat":      _tag("t_plc_heartbeat",      "plc_heartbeat",        36, divisor=1),
+        "t_plc_cfg_status":     _tag("t_plc_cfg_status",     "plc_cfg_status",       38, divisor=1),
         "t_plc_table_target":   _tag("t_plc_table_target",   "plc_table_target_deg", 37, divisor=100, daq=True, fmt=2),
     }
 
@@ -255,15 +261,15 @@ def build_project() -> dict:
     # 2. Alarms (10 named bitmask alarms with priorities & acknowledgement)
     # -----------------------------------------------------------------------
     alarms = [
-        _alarm("ALM_01_OVERCURRENT",   1,   "highhigh", "Motor Overcurrent / Stall (> 12.75 A for 2 s) — Motor Stopped", "Safety"),
-        _alarm("ALM_02_INCL_OOR",      2,   "highhigh", "Inclinometer Out-of-Range / Disconnected (> ±65°)",              "Sensors"),
-        _alarm("ALM_03_INCL_FROZEN",   4,   "highhigh", "Inclinometer Frozen while Motor Energized (≥ 5 s)",              "Sensors"),
-        _alarm("ALM_04_LIMIT_EAST",    8,   "highhigh", "East Hard Limit Switch Tripped (-60°)",                          "Safety"),
-        _alarm("ALM_05_LIMIT_WEST",    16,  "highhigh", "West Hard Limit Switch Tripped (+60°)",                          "Safety"),
-        _alarm("ALM_06_PLANT_COMM",    32,  "highhigh", "Plant (Simulink) Communication Loss (HB ≥ 3 s)",                 "Comms"),
-        _alarm("ALM_07_WIND_OOR",      64,  "high",     "Anemometer Fault (OOR) — Fail-Safe Wind Stow Active",            "Wind"),
+        _alarm("ALM_01_OVERCURRENT",   1,   "highhigh", "Motor Overcurrent / Stall (> 12.75 A for 2 s) — Motor Stopped", "Safety", tag="t_plc_latched_faults"),
+        _alarm("ALM_02_INCL_OOR",      2,   "highhigh", "Inclinometer Out-of-Range / Disconnected (> ±65°)",              "Sensors", tag="t_plc_latched_faults"),
+        _alarm("ALM_03_INCL_FROZEN",   4,   "highhigh", "Row Not Moving or Inclinometer Frozen (motor on for 5 s)",      "Sensors", tag="t_plc_latched_faults"),
+        _alarm("ALM_04_LIMIT_EAST",    8,   "highhigh", "East Hard Limit Switch Tripped (-60°)",                          "Safety", tag="t_plc_latched_faults"),
+        _alarm("ALM_05_LIMIT_WEST",    16,  "highhigh", "West Hard Limit Switch Tripped (+60°)",                          "Safety", tag="t_plc_latched_faults"),
+        _alarm("ALM_06_PLANT_COMM",    32,  "highhigh", "Plant (Simulink) Communication Loss (HB ≥ 3 s)",                 "Comms", tag="t_plc_latched_faults"),
+        _alarm("ALM_07_WIND_OOR",      64,  "high",     "Anemometer Fault (out of range or frozen) — Wind Stow",         "Wind"),
         _alarm("ALM_08_HIGH_WIND",     128, "high",     "High Wind Protection Active (≥ 14 m/s 3 s or ≥ 18 m/s gust)",    "Wind"),
-        _alarm("ALM_09_SCADA_COMM",    256, "low",      "SCADA Heartbeat Timeout (PLC Running Autonomously)",             "Comms", ackmode="float"),
+        _alarm("ALM_09_SCADA_COMM",    256, "low",      "SCADA Was Disconnected (PLC Ran Autonomously)",                  "Comms", ackmode="float", tag="t_plc_unack_alarms"),
         _alarm("ALM_10_CMD_REJECTED",  512, "info",     "Operator Command Rejected by PLC Interlock",                     "Operator", ackmode="float"),
     ]
 
@@ -366,11 +372,20 @@ await globalThis.trackerCmdQueue;
         {"type": "step", "min": 6, "max": 6, "text": "REJECTED: Unknown Command",    "color": "#dc2626"},
         {"type": "step", "min": 7, "max": 7, "text": "REJECTED: Escape Not Allowed (ACK first)", "color": "#dc2626"},
     ]
+    cfg_ranges = [
+        {"type": "step", "min": 0, "max": 0, "text": "All settings in use", "color": "#475569"},
+        {"type": "step", "min": 1, "max": 1, "text": "Stow angle out of range: limited to ±30°", "color": "#dc2626"},
+        {"type": "step", "min": 2, "max": 2, "text": "Deadband out of range: using 1.20°", "color": "#dc2626"},
+        {"type": "step", "min": 3, "max": 3, "text": "Wind entry out of range: using 14 m/s", "color": "#dc2626"},
+        {"type": "step", "min": 4, "max": 4, "text": "Wind exit out of range: using 11 m/s", "color": "#dc2626"},
+        {"type": "step", "min": 5, "max": 5, "text": "Gust limit out of range: using 18 m/s", "color": "#dc2626"},
+        {"type": "step", "min": 6, "max": 6, "text": "Wait time out of range: using 600 s", "color": "#dc2626"},
+    ]
     fault_code_ranges = [
         {"type": "step", "min": 0,  "max": 0,  "text": "None"},
         {"type": "step", "min": 1,  "max": 1,  "text": "1: Motor Overcurrent / Stall", "color": "#dc2626"},
         {"type": "step", "min": 2,  "max": 2,  "text": "2: Inclinometer OOR / Disc.",  "color": "#dc2626"},
-        {"type": "step", "min": 3,  "max": 3,  "text": "3: Inclinometer Frozen",       "color": "#dc2626"},
+        {"type": "step", "min": 3,  "max": 3,  "text": "3: Row Not Moving / Incl.",       "color": "#dc2626"},
         {"type": "step", "min": 4,  "max": 4,  "text": "4: East Hard Limit (-60°)",    "color": "#dc2626"},
         {"type": "step", "min": 5,  "max": 5,  "text": "5: West Hard Limit (+60°)",    "color": "#dc2626"},
         {"type": "step", "min": 6,  "max": 6,  "text": "6: Plant Comm Loss (HB)",      "color": "#dc2626"},
@@ -557,20 +572,23 @@ await globalThis.trackerCmdQueue;
   <text x="674" y="156" fill="#334155" font-family="Segoe UI,Arial" font-size="13">Stow Angle [deg] (default 0.0):</text>
   {_svg_input("v2_cfg_stow", 980, 134, 130, 34)}
 
-  <text x="674" y="200" fill="#334155" font-family="Segoe UI,Arial" font-size="13">Control Deadband [deg] (default 1.20):</text>
+  <text x="674" y="200" fill="#334155" font-family="Segoe UI,Arial" font-size="13">Control Deadband [deg] (1.10 to 1.50):</text>
   {_svg_input("v2_cfg_db", 980, 178, 130, 34)}
 
-  <text x="674" y="244" fill="#334155" font-family="Segoe UI,Arial" font-size="13">Wind Stow Entry [m/s] (default 14.0):</text>
+  <text x="674" y="244" fill="#334155" font-family="Segoe UI,Arial" font-size="13">Wind Stow Entry [m/s] (8 to 14):</text>
   {_svg_input("v2_cfg_we", 980, 222, 130, 34)}
 
-  <text x="674" y="288" fill="#334155" font-family="Segoe UI,Arial" font-size="13">Wind Stow Exit [m/s] (default 11.0):</text>
+  <text x="674" y="288" fill="#334155" font-family="Segoe UI,Arial" font-size="13">Wind Stow Exit [m/s] (5 to 11):</text>
   {_svg_input("v2_cfg_wx", 980, 266, 130, 34)}
 
-  <text x="674" y="332" fill="#334155" font-family="Segoe UI,Arial" font-size="13">Wind Instant Gust [m/s] (default 18.0):</text>
+  <text x="674" y="332" fill="#334155" font-family="Segoe UI,Arial" font-size="13">Wind Instant Gust [m/s] (up to 18):</text>
   {_svg_input("v2_cfg_wg", 980, 310, 130, 34)}
 
-  <text x="674" y="376" fill="#334155" font-family="Segoe UI,Arial" font-size="13">Wind Exit Dwell [s] (default 600):</text>
+  <text x="674" y="376" fill="#334155" font-family="Segoe UI,Arial" font-size="13">Wind Exit Dwell [s] (600 to 1800):</text>
   {_svg_input("v2_cfg_wd", 980, 354, 130, 34)}
+
+  <text x="674" y="406" fill="#64748b" font-family="Segoe UI,Arial" font-size="12">Settings (can only be stricter than the defaults):</text>
+  {_svg_texts("v2_cfgst", 960, 406, cfg_ranges, 12, "start")}
 
   <!-- Safety & Fault Recovery Card -->
   <rect x="24" y="440" width="1232" height="140" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
@@ -593,13 +611,14 @@ await globalThis.trackerCmdQueue;
         **_text_items("v2_rej", "plc_cmd_reject_code", "t_plc_cmd_reject", reject_ranges),
         **_text_items("v2_last_fault", "plc_last_fault_code", "t_plc_last_fault", fault_code_ranges),
         "v2_last_fmin":  _val_item("v2_last_fmin",  "plc_last_fault_min",  "t_plc_last_fault_min"),
+        **_text_items("v2_cfgst", "plc_cfg_status", "t_plc_cfg_status", cfg_ranges),
         "v2_in_sp":      _input_item("v2_in_sp",    "scada_manual_sp_deg", "t_scada_manual_sp", -90, 90),
         "v2_cfg_stow":   _input_item("v2_cfg_stow", "cfg_stow_angle_deg",  "t_cfg_stow", -30, 30),
-        "v2_cfg_db":     _input_item("v2_cfg_db",   "cfg_deadband_deg",    "t_cfg_deadband", 0.4, 2),
-        "v2_cfg_we":     _input_item("v2_cfg_we",   "cfg_wind_enter_ms",   "t_cfg_wind_enter", 8, 25),
-        "v2_cfg_wx":     _input_item("v2_cfg_wx",   "cfg_wind_exit_ms",    "t_cfg_wind_exit", 5, 20),
-        "v2_cfg_wg":     _input_item("v2_cfg_wg",   "cfg_wind_gust_ms",    "t_cfg_wind_gust", 12, 30),
-        "v2_cfg_wd":     _input_item("v2_cfg_wd",   "cfg_wind_dwell_s",    "t_cfg_wind_dwell", 10, 1800),
+        "v2_cfg_db":     _input_item("v2_cfg_db",   "cfg_deadband_deg",    "t_cfg_deadband", 1.1, 1.5),
+        "v2_cfg_we":     _input_item("v2_cfg_we",   "cfg_wind_enter_ms",   "t_cfg_wind_enter", 8, 14),
+        "v2_cfg_wx":     _input_item("v2_cfg_wx",   "cfg_wind_exit_ms",    "t_cfg_wind_exit", 5, 11),
+        "v2_cfg_wg":     _input_item("v2_cfg_wg",   "cfg_wind_gust_ms",    "t_cfg_wind_gust", 8, 18),
+        "v2_cfg_wd":     _input_item("v2_cfg_wd",   "cfg_wind_dwell_s",    "t_cfg_wind_dwell", 600, 1800),
         "v2_btn_goto":   _btn_script_item("v2_btn_goto",  "SEND MANUAL GOTO", "scr_send_cmd", 3),
         "v2_btn_stop":   _btn_script_item("v2_btn_stop",  "MANUAL STOP",      "scr_send_cmd", 4),
         "v2_btn_auto":   _btn_script_item("v2_btn_auto",  "SET AUTO",         "scr_send_cmd", 1),

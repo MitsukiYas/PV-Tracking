@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
+import sys
 import threading
 import time
 import pandas as pd
@@ -11,6 +13,9 @@ import requests
 from pymodbus.client import ModbusTcpClient
 
 from scada.export_scada_csv import export_daq_csv
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from sil_loop import Plc, clean_start
 
 FUXA_URL = "http://127.0.0.1:8081"
 
@@ -70,6 +75,10 @@ def plant_sim():
                 ])
             time.sleep(0.15)
 
+    # A previous run leaves the row in its 600 s wind wait. Its angle is fixed here, so the PLC would see it blocked
+    plc = Plc()
+    clean_start(plc, theta_deg=1.43)
+    plc.close()
     t = threading.Thread(target=loop, daemon=True)
     t.start()
     time.sleep(1.2)

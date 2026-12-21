@@ -3,7 +3,7 @@ function p = tracker_params()
 %
 % Combines:
 %   - Site climate & geometry from docs/requirements.md (Yura/Arequipa climate, 2530 m, 1P 28-mod row)
-%   - Reference 24 V DC motor (~200 W class, Dunkermotoren GR 63x55 / tracker drive class)
+%   - 24 V DC motor of about 200 W input: ASSUMED values, not a catalogue motor (see docs/model_validation.md)
 %   - Self-locking worm slew drive + planetary pre-stage (SE9-class, N = 27000:1)
 %   - Backlash & closed-loop MEMS inclinometer parameters (linked to PUCP thesis Ch. 5-6)
 %
@@ -52,21 +52,21 @@ function p = tracker_params()
     p.limits.B_stop     = 2.0e4;          % N*m*s/rad, hard-stop damping
 
     %% 3. Aerodynamic Wind Torque Model (Simplified Quasi-Static Envelope)
-    % Simplified quasi-static pitching moment envelope within typical 0.1-0.3 wind-tunnel
-    % hinge-moment magnitudes for single-axis trackers (note: dynamic vortex shedding and
-    % aeroelastic torsional galloping — e.g. Strobel & Banks 2014 — are explicitly out of
-    % scope per Project E Section 2 "Left out: Detailed aerodynamic analysis").
+    % ASSUMED coefficients, without a wind tunnel source for this geometry. Vortex shedding in tilted rows
+    % (Strobel & Banks 2014) and torsional instability of trackers, more likely at low and medium tilt
+    % (Zaracho 2025), are out of scope.
     %   T_wind(V_w, theta) = wind_dir * C_m(theta) * 0.5 * rho * V_w^2 * A * W
     % Peak |C_m| = 0.22 at +/-55 deg; residual buffeting |C_m(0)| = 0.035 at 0 deg stow.
-    % Peru RNE Norma E.020 Art. 12 statutory minimum wind speed floor (h <= 10 m): 75 km/h.
+    % Peru, Norma E.020, art. 12.3: minimum design wind speed up to 10 m, 75 km/h. Its map may give more for the site.
     p.wind.Cm_sin       = 0.22;           % Simplified peak quasi-static pitching moment coeff at +/-55 deg
     p.wind.Cm_stow      = 0.035;          % Simplified residual coeff at horizontal stow (0 deg)
     p.wind.V_e020_ms    = 75.0 / 3.6;     % 20.83 m/s (Peru Norma E.020 Art. 12 statutory minimum floor)
     p.wind.V_stow_ms    = 14.0;           % m/s sustained stow entry (REQ-07)
     p.wind.V_gust_ms    = 18.0;           % m/s instantaneous gust stow entry (REQ-07)
 
-    %% 4. 24 V DC Brushed Motor (200 W Industrial Tracker Motor Class)
-    % Reference class: 24 V DC, ~200 W rated, ~2295 RPM no-load, I_nom = 8.5 A
+    %% 4. 24 V DC Brushed Motor (ASSUMED, no datasheet)
+    % 8.5 A at 24 V = 204 W of electrical input, ~2295 RPM no-load. For comparison, the Dunkermotoren
+    % GR 63x55 is rated 99 W continuous and 286 W peak, so it would be too small for continuous duty.
     p.motor.V_nom       = 24.0;           % V DC supply
     p.motor.R_a         = 0.45;           % Ohm, armature resistance
     p.motor.L_a         = 1.2e-3;         % H, armature inductance (tau_e = 2.67 ms)
@@ -79,7 +79,7 @@ function p = tracker_params()
     p.motor.I_limit     = 16.0;           % A, H-bridge electronic current limit (> 1.5*I_nom = 12.75 A)
     p.motor.tau_i       = 0.01;           % s, fast inner current/voltage loop time constant
 
-    %% 5. Self-Locking Worm Slew Drive + Planetary Pre-Stage (SE9 Class)
+    %% 5. Self-Locking Worm Slew Drive + Planetary Pre-Stage (ASSUMED, no datasheet)
     % Worm slew ring (75:1) x planetary pre-stage (360:1) = 27,000:1
     % Self-locking worm (eta_rev < 0): external wind/gravity torque cannot back-drive motor.
     % Conservative/worn-gear backlash = 0.40 deg (new commercial slew drives are ~0.05-0.15 deg;

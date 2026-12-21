@@ -1,6 +1,6 @@
 # Modbus TCP Variable Map — Simulink ↔ OpenPLC v4 ↔ FUXA (Task E3.1)
 
-> **Contract Rule:** Every variable below has **exactly one writer** (`Simulink`, `FUXA`, or `OpenPLC`).  
+> **Contract rule:** in normal operation every register has **one writer** (the tracker model, FUXA or OpenPLC). Two exceptions, both outside normal operation: the automated tests write commands and settings directly (`%MW10..%MW19`), and the Simulink bridge can send one `FAULT_RESET` when a simulation starts.  
 > **Transport:** Modbus TCP (`127.0.0.1:502` on Windows host; `openplc:502` inside Docker network), Unit ID `1`, Big-Endian signed 16-bit two's-complement integers (`INT` / `Int16`).  
 > **Buffer Layout (`plc/solar_tracker_plc/devices/servers/modbus_tcp.json`):** `qwCount = 0`, `mwCount = 64` → `%MW0..%MW63` map cleanly to **0-based `0..63`** (`pymodbus`) and **1-based `1..64`** (MATLAB `modbus` & FUXA `memaddress = "400000"`).
 
@@ -32,15 +32,15 @@
 | `scada_manual_sp_cdeg` | `%MW12` | `12` / `13` (`40013`) | `INT` | `0.01°` (`×100`) | `-5500..+5500` | OpenPLC | Requested manual angle setpoint (PLC rejects values outside `±5500`) |
 | `scada_heartbeat` | `%MW13` | `13` / `14` (`40014`) | `INT` | Counter | `0..30000` | OpenPLC | Incremented periodically by SCADA (`5.0 s` wall-clock warning watchdog) |
 | `cfg_stow_angle_cdeg` | `%MW14` | `14` / `15` (`40015`) | `INT` | `0.01°` (`×100`) | `-3000..+3000` (def `0`) | OpenPLC | Configurable wind/night stow angle (`0` = `0.00°` flat) |
-| `cfg_deadband_cdeg` | `%MW15` | `15` / `16` (`40016`) | `INT` | `0.01°` (`×100`) | `40..200` (def `120` = `1.20°`) | OpenPLC | Motor start deadband half-width (`0` → PLC uses default `120` with `0.75°` lead stop in `TRACKING`) |
-| `cfg_wind_enter_dms` | `%MW16` | `16` / `17` (`40017`) | `INT` | `0.1 m/s` (`×10`) | `80..250` (def `140` = `14.0 m/s`) | OpenPLC | Sustained wind stow entry threshold (`0` → default `140`) |
-| `cfg_wind_exit_dms` | `%MW17` | `17` / `18` (`40018`) | `INT` | `0.1 m/s` (`×10`) | `50..200` (def `110` = `11.0 m/s`) | OpenPLC | Wind stow exit threshold (`0` → default `110`) |
-| `cfg_wind_gust_dms` | `%MW18` | `18` / `19` (`40019`) | `INT` | `0.1 m/s` (`×10`) | `120..300` (def `180` = `18.0 m/s`) | OpenPLC | Instantaneous gust wind stow threshold (`0` → default `180`) |
-| `cfg_wind_dwell_s` | `%MW19` | `19` / `20` (`40020`) | `INT` | `s` (`×1`) | `10..1800` (def `600`) | OpenPLC | Wind-clear dwell timer before exiting `WIND_PROTECTION` (`0` → default `600 s`) |
+| `cfg_deadband_cdeg` | `%MW15` | `15` / `16` (`40016`) | `INT` | `0.01°` (`×100`) | `110..150` (def `120` = `1.20°`) | OpenPLC | Motor start deadband half-width (outside the range the PLC uses `120`; the stop lead is 13/24 of this value) |
+| `cfg_wind_enter_dms` | `%MW16` | `16` / `17` (`40017`) | `INT` | `0.1 m/s` (`×10`) | `80..140` (def `140` = `14.0 m/s`) | OpenPLC | Sustained wind stow entry threshold (`0` → default `140`) |
+| `cfg_wind_exit_dms` | `%MW17` | `17` / `18` (`40018`) | `INT` | `0.1 m/s` (`×10`) | `50..110` (def `110` = `11.0 m/s`) | OpenPLC | Wind stow exit threshold (`0` → default `110`) |
+| `cfg_wind_gust_dms` | `%MW18` | `18` / `19` (`40019`) | `INT` | `0.1 m/s` (`×10`) | up to `180` (def `180` = `18.0 m/s`) | OpenPLC | Instantaneous gust wind stow threshold (`0` → default `180`) |
+| `cfg_wind_dwell_s` | `%MW19` | `19` / `20` (`40020`) | `INT` | `s` (`×1`) | `600..1800` (def `600`) | OpenPLC | Wind-clear dwell timer before exiting `WIND_PROTECTION` (`0` → default `600 s`) |
 
 ---
 
-## 3. PLC → Plant & SCADA (`OpenPLC` writes ONLY: `%MW20..%MW36`)
+## 3. PLC → Plant & SCADA (`OpenPLC` writes ONLY: `%MW20..%MW37`)
 
 | Name | IEC Addr | Modbus (0-based / 1-based) | Type | Unit & Scale | Values / Range | Readers | Description |
 |---|---|---|---|---|---|---|---|
@@ -61,6 +61,7 @@
 | `plc_mode_flags` | `%MW34` | `34` / `35` (`40035`) | `INT` | Bitmask | Bits `0..7` | FUXA | `b0`: is_day, `b1`: motor_running, `b2`: dir_pause, `b3`: manual_stow_latched, `b4`: plant_comm_ok, `b5`: scada_comm_ok, `b6`: startup_ok, `b7`: limit_escape_active |
 | `plc_heartbeat` | `%MW35` | `35` / `36` (`40036`) | `INT` | Counter | `0..30000` | Simulink, FUXA | Incremented every `50 ms` PLC scan |
 | `plc_table_target_cdeg` | `%MW36` | `36` / `37` (`40037`) | `INT` | `0.01°` (`×100`) | `-5500..+5500` | FUXA | Raw solar lookup-table target (even when overridden by Wind/Manual) |
+| `plc_cfg_status` | `%MW37` | `37` / `38` (`40038`) | `INT` | Enum | `0..6` | FUXA | Settings check: `0` = all in use; `1..6` = first one out of range (`%MW14..%MW19`), replaced by its default |
 
 ---
 
@@ -70,11 +71,11 @@
 |---:|---:|---:|---|---|---|
 | 0 | `1` | `1` | Motor Overcurrent / Stall (`> 12.75 A` for `2.0 s`) | Critical | Latched → `FAULT`; operator `FAULT_RESET` after clear |
 | 1 | `2` | `2` | Inclinometer Out-of-Range / Disconnected (`> ±65°` for `0.3 s`) | Critical | Latched → `FAULT`; operator `FAULT_RESET` after clear |
-| 2 | `4` | `3` | Inclinometer Frozen (`|Δθ| < 0.05°` for `5.0 s` while moving) | Critical | Latched → `FAULT`; operator `FAULT_RESET` after clear |
+| 2 | `4` | `3` | Row not moving or inclinometer frozen (motor on, less than `0.25°` in the commanded direction in `5.0 s`) |Δθ| < 0.05°` for `5.0 s` while moving) | Critical | Latched → `FAULT`; operator `FAULT_RESET` after clear |
 | 3 | `8` | `4` | East Hard Limit Switch (`-60°`) | Critical | Latched → `FAULT`; `ALARM_ACK` + `LIMIT_ESCAPE` to leave the switch, then `FAULT_RESET` |
 | 4 | `16` | `5` | West Hard Limit Switch (`+60°`) | Critical | Latched → `FAULT`; `ALARM_ACK` + `LIMIT_ESCAPE` to leave the switch, then `FAULT_RESET` |
 | 5 | `32` | `6` | Plant (Simulink) Communication Loss (`HB` frozen `≥ 3.0 s` wall) | Critical | Latched → `FAULT`; operator `FAULT_RESET` after HB resumes |
-| 6 | `64` | `7` | Wind Sensor Out-of-Range (`< 0` or `> 60 m/s` for `0.5 s`) | High | Fail-safe → `WIND_PROTECTION`; auto-clears after valid + dwell |
+| 6 | `64` | `7` | Anemometer fault: out of range for `0.5 s`, or the same reading above `0.5 m/s` for `600 s` | High | Fail-safe → `WIND_PROTECTION`; ends after `600 s` of valid wind below the exit threshold |
 | 7 | `128` | `8` | High Wind Protection Active (`≥ 14 m/s` 3 s or `≥ 18 m/s` gust) | High | Forces `WIND_PROTECTION`; auto-clears after `< 11 m/s` for `600 s` |
 | 8 | `256` | `9` | SCADA Communication Loss (`HB` frozen `≥ 5.0 s` wall) | Medium | Warning only; **PLC keeps running & protecting autonomously** |
 | 9 | `512` | `10` | Operator Command Rejected | Low | Diagnostic; cleared on next valid operator command |

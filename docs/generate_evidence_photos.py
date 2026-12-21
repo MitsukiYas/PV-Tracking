@@ -62,17 +62,17 @@ def make_architecture_and_plc_photo():
 
     # --- Right: states, priority and transitions ---
     box(right, 0.3, 7.0, 4.1, 2.5, "3  WIND PROTECTION  (priority 2)",
-        "Moves to 0° and waits\nEnters at 14 m/s for 3 s, a gust of 18 m/s,\na wind sensor fault or an operator order",
+        "Moves to 0° and waits\nEnters at 14 m/s for 3 s, a gust of 18 m/s,\nan anemometer fault or an operator order",
         "#fffbeb", "#b45309")
     box(right, 5.6, 7.0, 4.1, 2.5, "5  FAULT  (priority 1)",
-        "Motor off: jam, inclinometer, limit switch\nor tracker communication lost\n"
+        "Motor off: jam, row not moving, inclinometer,\nlimit switch or communication lost\n"
         "On a limit switch: acknowledge, then\nLIMIT ESCAPE at 30% drive, then reset", "#fef2f2", "#b91c1c")
     box(right, 3.3, 4.75, 3.4, 1.2, "0  START", "Motor off, 2 s of checks", "#f1f5f9", "#334155")
     right.add_patch(FancyBboxPatch((0.3, 1.0), 9.4, 2.7, boxstyle="round,pad=0,rounding_size=0.18",
                                    fc="#ffffff", ec="#94a3b8", lw=1.4))
     right.text(5.0, 3.5, "Normal operation", ha="center", va="top", fontsize=10.5, fontweight="bold", color="#475569")
     box(right, 0.6, 1.25, 2.4, 1.75, "1  NIGHT", "Sun below 2°\nRow at 0°", "#eef2ff", "#3730a3")
-    box(right, 3.8, 1.25, 2.4, 1.75, "2  TRACKING", "Follows the table\nStarts at 1.20° error\nStops 0.75° ahead", "#f0fdf4", "#15803d")
+    box(right, 3.8, 1.25, 2.4, 1.75, "2  TRACKING", "Follows the table\nStarts at 1.20° error\nStops 0.65° ahead", "#f0fdf4", "#15803d")
     box(right, 7.0, 1.25, 2.4, 1.75, "4  MANUAL", "Operator angle\nwithin ±55°", "#faf5ff", "#7e22ce")
     arrow(right, (3.0, 2.35), (3.8, 2.35), color="#475569"); arrow(right, (3.8, 1.85), (3.0, 1.85), color="#475569")
     arrow(right, (6.2, 2.35), (7.0, 2.35), color="#475569"); arrow(right, (7.0, 1.85), (6.2, 1.85), color="#475569")
@@ -148,71 +148,47 @@ def make_scada_csv_photo():
 
 
 class DemoPlant:
-    """Plant loop for the screenshots: a clean PLC start, tracking from 09:00 and one 19 m/s gust at 14:00."""
+    """Tracker loop for the screenshots: a clean PLC start, tracking from 09:00 and one 19 m/s gust at 14:00."""
 
     def __init__(self):
-        import math
         import sys
         import threading
         import time
         sys.path.insert(0, str(ROOT / "tests"))
-        from pymodbus.client import ModbusTcpClient
-        from run_e5_normal_sil import step_rk4, _i16, _u16
+        from sil_loop import Loop, Plc, at_rest
 
         # A restart clears the last-fault message and the counters left by earlier tests
-        subprocess.run(["docker", "restart", "fv-openplc-runtime"], check=True, capture_output=True)
-        self.t_min, self.state, self.running = 540.0, 0, True
-        self.started = None  # wall time when tracking begins
+        plc = Plc()
+        subprocess.run(["docker", "restart", "-t", "1", "fv-openplc-runtime"], check=True, capture_output=True)
+        plc.reconnect()
+        plc.settings()  # the settings the PLC uses by default, so the screen shows them instead of 0
+        self.loop = Loop(plc, -44.0, 540.0)
+        self.running, self.started = True, None  # started: wall time when tracking begins
+        plc.send(8)
 
-        def loop():
-            mb = ModbusTcpClient("127.0.0.1", port=502, timeout=2.0)
-            while not mb.connect():
-                time.sleep(0.1)
-            y, current, cmd, hb = None, 0.0, 0.0, 0
+        def speed(rx):
+            if abs(rx["cmd"]) > 0.001:
+                return 5
+            return 60 if rx["state"] == 3 else 120
+
+        def run():
+            loop = self.loop
+            loop.step()
+            loop.y = at_rest(loop.rx["table"])
+            loop.run(3.0, until=lambda rx: rx["state"] == 2)
+            self.started = time.time()
+            loop.clock_runs, loop.choose_accel = True, speed
             while self.running:
-                try:
-                    if hb == 0:  # the settings the PLC uses by default, so the screen shows them instead of 0
-                        mb.write_registers(14, [0, 120, 140, 110, 180, 600])
-                    if y is None:
-                        target = _i16(mb.read_holding_registers(36, count=1).registers[0]) / 100.0
-                        ready = hb > 3
-                        y0 = target if ready else 0.0
-                        probe = np.array([math.radians(y0), 0.0, math.radians(y0), 0.0, y0])
-                        y = probe if ready else None
-                    pos = probe if y is None else y
-                    gust = 840.0 <= self.t_min < 845.0
-                    moving = abs(cmd) > 0.001
-                    holding = self.state == 3 and not moving
-                    dt = 0.25 if moving else (3.0 if holding else 6.0)
-                    hb = hb % 29000 + 1
-                    mb.write_registers(0, [_u16(round((pos[4] + 0.10) * 100)), 190 if gust else 30,
-                                           _u16(round((abs(current) + 0.02) * 100)), 0, int(self.t_min * 10), 0,
-                                           5 if moving else (60 if holding else 10), hb, 1])
-                    time.sleep(0.052)
-                    r = mb.read_holding_registers(20, count=2).registers
-                    self.state, cmd = _i16(r[0]), _i16(r[1]) / 1000.0
-                    if y is None or self.state == 0:
-                        continue
-                    if self.started is None:
-                        self.started = time.time()
-                    if abs(cmd) > 0.001:
-                        y, current, _ = step_rk4(y, cmd, 19.0 if gust else 3.0, 1.0, 0.25)
-                    else:
-                        y[1] = y[3] = 0.0
-                        y[4], current = math.degrees(y[0]), 0.0
-                    self.t_min += dt / 60.0
-                except Exception:  # the Modbus server is still starting
-                    mb.close()
-                    time.sleep(0.2)
-                    mb.connect()
-            mb.close()
+                loop.wind = 19.0 if 840.0 <= loop.t_min < 845.0 else 3.0
+                loop.step()
+            plc.close()
 
-        self.thread = threading.Thread(target=loop, daemon=True)
+        self.thread = threading.Thread(target=run, daemon=True)
         self.thread.start()
 
     def wait_until(self, t_min: float):
         import time
-        while self.t_min < t_min:
+        while self.loop.t_min < t_min:
             time.sleep(0.2)
 
     def stop(self):

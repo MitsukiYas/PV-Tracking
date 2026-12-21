@@ -122,7 +122,7 @@ def generate_main_st() -> Path:
     scada_manual_sp_cdeg AT %MW12 : INT; (* 0.01 deg, validated +-5500           *)
     scada_heartbeat      AT %MW13 : INT; (* SCADA alive counter                  *)
     cfg_stow_angle_cdeg  AT %MW14 : INT; (* 0.01 deg, default 0                  *)
-    cfg_deadband_cdeg    AT %MW15 : INT; (* 0.01 deg, default 80 (0.80 deg)      *)
+    cfg_deadband_cdeg    AT %MW15 : INT; (* 0.01 deg, 110..150, default 120      *)
     cfg_wind_enter_dms   AT %MW16 : INT; (* 0.1 m/s, default 140 (14.0 m/s)      *)
     cfg_wind_exit_dms    AT %MW17 : INT; (* 0.1 m/s, default 110 (11.0 m/s)      *)
     cfg_wind_gust_dms    AT %MW18 : INT; (* 0.1 m/s, default 180 (18.0 m/s)      *)
@@ -146,6 +146,7 @@ def generate_main_st() -> Path:
     plc_mode_flags        AT %MW34 : INT; (* Status flags bitmask                 *)
     plc_heartbeat         AT %MW35 : INT; (* Free-running 50 ms scan counter      *)
     plc_table_target_cdeg AT %MW36 : INT; (* Raw E1.4 lookup table target         *)
+    plc_cfg_status        AT %MW37 : INT; (* 0=OK, 1..6 = setting out of range    *)
 
     (* --- Internal State & Working Variables --- *)
     first_scan          : BOOL := TRUE;
@@ -154,7 +155,12 @@ def generate_main_st() -> Path:
 
     (* Effective validated config parameters *)
     eff_stow_cdeg       : INT := 0;
-    eff_db_enter_cdeg   : INT := 80;
+    eff_db_enter_cdeg   : INT := 120;
+    eff_lead_cdeg       : INT := 65;   (* TRACKING stop, ahead of the target *)
+    tgt_ref_cdeg        : INT := 0;    (* Furthest target since the last stop, in the last direction *)
+    row_is_ahead        : BOOL := FALSE;
+    db_enter_now_cdeg   : INT := 120;
+    cfg_status          : INT := 0;    (* 0 = settings in use, 1..6 = first setting out of range *)
     eff_db_exit_cdeg    : INT := 15;
     eff_wind_enter_dms  : INT := 140;
     eff_wind_exit_dms   : INT := 110;
@@ -171,6 +177,8 @@ def generate_main_st() -> Path:
     overcurr_ms         : DINT := 0;
     incl_oor_ms         : DINT := 0;
     wind_oor_ms         : DINT := 0;
+    wind_same_ms        : DINT := 0;
+    prev_wind_dms       : INT := -1;
     frozen_ms           : DINT := 0;
     plant_hb_stale_ms   : DINT := 0;
     scada_hb_stale_ms   : DINT := 0;
@@ -219,7 +227,8 @@ def generate_main_st() -> Path:
     f_lim_west          : BOOL := FALSE;
     f_plant_comm        : BOOL := FALSE;
     wind_valid          : BOOL := TRUE;
-    a_wind_oor          : BOOL := FALSE;
+    a_wind_oor          : BOOL := FALSE; (* anemometer out of range or frozen *)
+    wind_hold           : BOOL := FALSE; (* keeps the stow until the 600 s of calm wind are complete *)
     a_wind_high         : BOOL := FALSE;
     a_scada_comm        : BOOL := FALSE;
     a_cmd_rej           : BOOL := FALSE;
@@ -228,6 +237,7 @@ def generate_main_st() -> Path:
     active_mask         : INT := 0;
     prev_active_mask    : INT := 0;
     latched_mask        : INT := 0;
+    latched_before      : INT := 0;
     unack_mask          : INT := 0;
     last_fault_code     : INT := 0;
     last_fault_dmin     : INT := 0;
@@ -293,36 +303,50 @@ def generate_main_st() -> Path:
     eff_stow_cdeg := cfg_stow_angle_cdeg;
   END_IF;
 
-  IF (cfg_deadband_cdeg >= 40) AND (cfg_deadband_cdeg <= 200) THEN
+  (* Start threshold in TRACKING: 1.10..1.50 deg. Below it the motor gets close to 120 starts/day (REQ-04).
+     The stop lead scales with the threshold (0.65 deg at 1.20 deg). *)
+  cfg_status := 0;
+  IF (cfg_deadband_cdeg >= 110) AND (cfg_deadband_cdeg <= 150) THEN
     eff_db_enter_cdeg := cfg_deadband_cdeg;
   ELSE
-    eff_db_enter_cdeg := 120; (* 1.20 deg enter -> ~2.07 deg/step with 0.75 deg lead + coast in TRACKING *)
+    eff_db_enter_cdeg := 120;
+    IF cfg_deadband_cdeg <> 0 THEN cfg_status := 2; END_IF;
   END_IF;
+  eff_lead_cdeg := (eff_db_enter_cdeg * 13) / 24;
   eff_db_exit_cdeg := 15; (* 0.15 deg centered stop for MANUAL / NIGHT / WIND_PROTECTION *)
 
-  IF (cfg_wind_enter_dms >= 80) AND (cfg_wind_enter_dms <= 250) THEN
+  (* Wind settings can only make the protection stricter than REQ-07 / REQ-08, never weaker *)
+  IF (cfg_wind_enter_dms >= 80) AND (cfg_wind_enter_dms <= 140) THEN
     eff_wind_enter_dms := cfg_wind_enter_dms;
   ELSE
     eff_wind_enter_dms := 140; (* 14.0 m/s *)
+    IF (cfg_wind_enter_dms <> 0) AND (cfg_status = 0) THEN cfg_status := 3; END_IF;
   END_IF;
 
-  IF (cfg_wind_exit_dms >= 50) AND (cfg_wind_exit_dms < eff_wind_enter_dms) THEN
+  IF (cfg_wind_exit_dms >= 50) AND (cfg_wind_exit_dms <= 110) THEN
     eff_wind_exit_dms := cfg_wind_exit_dms;
   ELSE
     eff_wind_exit_dms := 110; (* 11.0 m/s *)
+    IF (cfg_wind_exit_dms <> 0) AND (cfg_status = 0) THEN cfg_status := 4; END_IF;
+  END_IF;
+  IF eff_wind_exit_dms > eff_wind_enter_dms - 30 THEN
+    eff_wind_exit_dms := eff_wind_enter_dms - 30; (* always 3.0 m/s of hysteresis *)
   END_IF;
 
-  IF (cfg_wind_gust_dms >= eff_wind_enter_dms) AND (cfg_wind_gust_dms <= 300) THEN
+  IF (cfg_wind_gust_dms >= eff_wind_enter_dms) AND (cfg_wind_gust_dms <= 180) THEN
     eff_wind_gust_dms := cfg_wind_gust_dms;
   ELSE
     eff_wind_gust_dms := 180; (* 18.0 m/s *)
+    IF (cfg_wind_gust_dms <> 0) AND (cfg_status = 0) THEN cfg_status := 5; END_IF;
   END_IF;
 
-  IF (cfg_wind_dwell_s >= 10) AND (cfg_wind_dwell_s <= 1800) THEN
+  IF (cfg_wind_dwell_s >= 600) AND (cfg_wind_dwell_s <= 1800) THEN
     eff_wind_dwell_ms := INT_TO_DINT(cfg_wind_dwell_s) * 1000;
   ELSE
     eff_wind_dwell_ms := 600000; (* 600 s *)
+    IF (cfg_wind_dwell_s <> 0) AND (cfg_status = 0) THEN cfg_status := 6; END_IF;
   END_IF;
+  IF (cfg_stow_angle_cdeg < -3000) OR (cfg_stow_angle_cdeg > 3000) THEN cfg_status := 1; END_IF;
 
   (* ======================================================================== *)
   (* 1. WATCHDOGS (WALL-CLOCK TIME) & MIDNIGHT COUNTER RESET                  *)
@@ -449,16 +473,19 @@ def generate_main_st() -> Path:
   END_IF;
   f_incl_oor := (incl_oor_ms >= 300);
 
-  (* 3.3 Inclinometer frozen: motor energized >= 500 pm & |delta_incl| < 0.05 deg for >= 5.0 s sim *)
+  (* 3.3 No movement: motor energized, but the filtered angle does not advance 0.25 deg in the commanded
+         direction in 5.0 s sim. Covers a frozen inclinometer and a blocked row. Comparing raw readings
+         does not work: sensor noise (0.05 deg) looks like movement. *)
   IF ((ABS(motor_cmd_pm_cur) >= 500) OR (esc_active AND (ABS(motor_cmd_pm_cur) >= 250))) AND (NOT f_incl_oor) THEN
-    IF ABS(plant_incl_cdeg - incl_at_freeze_ref) < 5 THEN
-      IF frozen_ms < 60000 THEN frozen_ms := frozen_ms + dt_sim_ms; END_IF;
-    ELSE
-      incl_at_freeze_ref := plant_incl_cdeg;
+    IF ((motor_cmd_pm_cur > 0) AND (plc_incl_filt_cdeg - incl_at_freeze_ref >= 25))
+       OR ((motor_cmd_pm_cur < 0) AND (incl_at_freeze_ref - plc_incl_filt_cdeg >= 25)) THEN
+      incl_at_freeze_ref := plc_incl_filt_cdeg;
       frozen_ms := 0;
+    ELSE
+      IF frozen_ms < 60000 THEN frozen_ms := frozen_ms + dt_sim_ms; END_IF;
     END_IF;
   ELSE
-    incl_at_freeze_ref := plant_incl_cdeg;
+    incl_at_freeze_ref := plc_incl_filt_cdeg;
     frozen_ms := 0;
   END_IF;
   f_incl_frozen := (frozen_ms >= 5000);
@@ -477,7 +504,16 @@ def generate_main_st() -> Path:
   ELSE
     wind_oor_ms := 0;
   END_IF;
-  a_wind_oor := (wind_oor_ms >= 500);
+  (* Frozen anemometer: exactly the same reading for 600 s sim, above 0.5 m/s. A reading stuck near zero
+     cannot be told apart from calm air: see docs/plc_design.md. *)
+  IF wind_valid AND (plant_wind_dms = prev_wind_dms) AND (plant_wind_dms > 5) THEN
+    (* Only while new data arrives: with the tracker disconnected the register keeps its last value *)
+    IF (plant_hb_stale_ms < 500) AND (wind_same_ms < 3600000) THEN wind_same_ms := wind_same_ms + dt_sim_ms; END_IF;
+  ELSE
+    wind_same_ms := 0;
+  END_IF;
+  prev_wind_dms := plant_wind_dms;
+  a_wind_oor := (wind_oor_ms >= 500) OR (wind_same_ms >= 600000);
 
   (* 3.7 High wind detection (strictly gated on wind_valid so OOR never false-triggers gust!) *)
   IF wind_valid AND (plant_wind_dms >= eff_wind_gust_dms) THEN
@@ -491,19 +527,26 @@ def generate_main_st() -> Path:
     END_IF;
   ELSE
     wind_high_ms := 0;
-    IF a_wind_high THEN
+    IF a_wind_high OR wind_hold THEN
       IF wind_valid AND (plant_wind_dms < eff_wind_exit_dms) THEN
         IF wind_clear_ms < eff_wind_dwell_ms THEN
           wind_clear_ms := wind_clear_ms + dt_sim_ms;
         END_IF;
         IF wind_clear_ms >= eff_wind_dwell_ms THEN
           a_wind_high := FALSE;
+          wind_hold := FALSE;
           wind_clear_ms := 0;
         END_IF;
       ELSE
         wind_clear_ms := 0;
       END_IF;
     END_IF;
+  END_IF;
+
+  (* After an anemometer fault the stow is also held until 600 s of valid, calm wind *)
+  IF a_wind_oor THEN
+    wind_hold := TRUE;
+    wind_clear_ms := 0;
   END_IF;
 
   (* 3.8 SCADA comm warning (non-critical: PLC stays autonomous!) *)
@@ -518,6 +561,8 @@ def generate_main_st() -> Path:
   IF f_lim_west    THEN crit_mask := crit_mask + 16; END_IF;
   IF f_plant_comm  THEN crit_mask := crit_mask + 32; END_IF;
   any_crit_active := (crit_mask <> 0);
+
+  latched_before := latched_mask;
 
   (* Latch critical faults (OR via bit checks) *)
   IF f_overcurr    AND ((latched_mask MOD 2) = 0)        THEN latched_mask := latched_mask + 1;  END_IF;
@@ -544,7 +589,7 @@ def generate_main_st() -> Path:
           cmd_reject_code := 3; (* BlockedByFault *)
         ELSIF cur_state = 3 THEN
           cmd_reject_code := 2; (* BlockedByWind *)
-        ELSE
+        ELSIF cur_state <> 0 THEN (* START ends by itself in automatic mode, after its 2 s check *)
           manual_move_en := FALSE;
           IF is_day THEN cur_state := 2; ELSE cur_state := 1; END_IF;
         END_IF;
@@ -552,7 +597,7 @@ def generate_main_st() -> Path:
       2: (* SET_MANUAL *)
         IF cur_state = 5 THEN
           cmd_reject_code := 3; (* BlockedByFault *)
-        ELSIF (cur_state = 3) OR a_wind_high OR a_wind_oor OR manual_stow_latched THEN
+        ELSIF (cur_state = 3) OR a_wind_high OR a_wind_oor OR wind_hold OR manual_stow_latched THEN
           cmd_reject_code := 2; (* BlockedByWind *)
         ELSIF cur_state = 0 THEN
           cmd_reject_code := 3; (* Still in START *)
@@ -658,12 +703,14 @@ def generate_main_st() -> Path:
 
   ELSIF cur_state = 0 THEN
     (* Priority 3: START self-check (2.0 s wall-clock with healthy sensors & plant HB) *)
-    IF plant_comm_ok AND (NOT f_incl_oor) AND (NOT f_lim_east) AND (NOT f_lim_west) THEN
+    IF plant_comm_ok AND (plant_incl_cdeg >= -6500) AND (plant_incl_cdeg <= 6500) AND (NOT f_lim_east) AND (NOT f_lim_west) THEN
       IF startup_ok_ms < 2000 THEN
         startup_ok_ms := startup_ok_ms + dt_wall_ms;
       END_IF;
       IF startup_ok_ms >= 2000 THEN
-        IF a_wind_high OR a_wind_oor OR manual_stow_latched THEN
+        (* A restart forgets any running wind wait, so start stowed unless the wind is already calm *)
+        IF wind_valid AND (plant_wind_dms >= eff_wind_exit_dms) THEN wind_hold := TRUE; END_IF;
+        IF a_wind_high OR a_wind_oor OR wind_hold OR manual_stow_latched THEN
           cur_state := 3; (* WIND_PROTECTION *)
         ELSIF is_day THEN
           cur_state := 2; (* TRACKING *)
@@ -675,7 +722,7 @@ def generate_main_st() -> Path:
       startup_ok_ms := 0;
     END_IF;
 
-  ELSIF a_wind_high OR a_wind_oor OR manual_stow_latched THEN
+  ELSIF a_wind_high OR a_wind_oor OR wind_hold OR manual_stow_latched THEN
     (* Priority 2: WIND_PROTECTION overrides NIGHT, TRACKING, and MANUAL *)
     cur_state := 3;
     manual_move_en := FALSE;
@@ -770,9 +817,20 @@ def generate_main_st() -> Path:
     motor_dir := 0;
     motor_cmd_pm_des := 0;
   ELSE
-    (* Hysteresis deadband: engage at >= eff_db_enter_cdeg, release at <= eff_db_exit_cdeg *)
+    (* Hysteresis deadband: engage at >= db_enter_now_cdeg, release at <= eff_db_exit_cdeg *)
+    (* 0.80 deg outside TRACKING, so night and wind stow stay within +-1.0 deg (REQ-06, REQ-07) *)
+    IF cur_state = 2 THEN db_enter_now_cdeg := eff_db_enter_cdeg; ELSE db_enter_now_cdeg := 80; END_IF;
+
+    (* TRACKING: the row stops about 0.9 deg ahead of the target. Near horizontal, gravity changes side and
+       the stopped row slides 0.40 deg more across the backlash: 1.3 deg ahead, beyond the start threshold.
+       Reversing would start a cycle, so wait while the target keeps coming (up to 1.60 deg ahead). *)
+    IF ((last_move_dir = 1) AND (plc_target_cdeg > tgt_ref_cdeg)) OR ((last_move_dir = -1) AND (plc_target_cdeg < tgt_ref_cdeg)) THEN
+      tgt_ref_cdeg := plc_target_cdeg;
+    END_IF;
+    row_is_ahead := (cur_state = 2) AND (abs_err_cdeg < 160) AND (plc_target_cdeg = tgt_ref_cdeg)
+                    AND (((last_move_dir = 1) AND (err_cdeg < 0)) OR ((last_move_dir = -1) AND (err_cdeg > 0)));
     IF NOT motor_active THEN
-      IF (abs_err_cdeg >= eff_db_enter_cdeg) AND (rev_pause_ms = 0) THEN
+      IF (NOT row_is_ahead) AND (abs_err_cdeg >= db_enter_now_cdeg) AND (rev_pause_ms = 0) THEN
         IF err_cdeg > 0 THEN
           IF (last_move_dir = -1) AND (rev_pause_ms = 0) THEN
             (* Brief backlash-settling pause on direction reversal *)
@@ -795,15 +853,13 @@ def generate_main_st() -> Path:
         END_IF;
       END_IF;
     ELSE
-      (* In TRACKING, use industrial lead-step stop (0.75 deg ahead of target + ~0.12 deg soft-stop
-         coast -> ~0.87 deg lead, well inside 1.20 deg enter band so zero reversal). Each burst
-         advances ~2.07 deg (<= 120 starts/day, REQ-04) while keeping RMS <= 1.0 deg (REQ-02).
-         In NIGHT / WIND_PROTECTION / MANUAL, stop centered within +-0.15 deg. *)
+      (* In TRACKING, stop ahead of the target: 0.65 deg plus about 0.27 deg of sensor lag, filter and ramp.
+         Each move covers about 2.1 deg. In NIGHT / WIND_PROTECTION / MANUAL, stop within +-0.15 deg. *)
       IF cur_state = 2 THEN
-        IF (motor_dir = 1) AND ((plc_incl_filt_cdeg >= plc_target_cdeg + 75) OR (plc_incl_filt_cdeg >= 5485)) THEN
+        IF (motor_dir = 1) AND ((plc_incl_filt_cdeg >= plc_target_cdeg + eff_lead_cdeg) OR (plc_incl_filt_cdeg >= 5485)) THEN
           motor_active := FALSE;
           motor_dir := 0;
-        ELSIF (motor_dir = -1) AND ((plc_incl_filt_cdeg <= plc_target_cdeg - 75) OR (plc_incl_filt_cdeg <= -5485)) THEN
+        ELSIF (motor_dir = -1) AND ((plc_incl_filt_cdeg <= plc_target_cdeg - eff_lead_cdeg) OR (plc_incl_filt_cdeg <= -5485)) THEN
           motor_active := FALSE;
           motor_dir := 0;
         END_IF;
@@ -836,6 +892,7 @@ def generate_main_st() -> Path:
       daily_starts := daily_starts + 1;
     END_IF;
   END_IF;
+  IF prev_motor_active AND (NOT motor_active) THEN tgt_ref_cdeg := plc_target_cdeg; END_IF;
   prev_motor_active := motor_active;
 
   (* Soft-start / soft-stop ramp (0.5 s physical time = 100 * eff_accel pm/scan),
@@ -866,18 +923,21 @@ def generate_main_st() -> Path:
   IF a_scada_comm THEN active_mask := active_mask + 256; END_IF;
   IF a_cmd_rej    THEN active_mask := active_mask + 512; END_IF;
 
-  (* Record highest-priority newly raised alarm & simulated timestamp *)
+  (* Cause of the last event. Written from low to high priority, so the most critical one stays. While a
+     critical fault is latched the cause is kept until the reset (first fault wins). *)
   IF active_mask <> prev_active_mask THEN
-    IF f_overcurr    AND ((prev_active_mask MOD 2) = 0)        THEN last_fault_code := 1;  last_fault_dmin := dmin_clamped; END_IF;
-    IF f_incl_oor    AND (((prev_active_mask / 2) MOD 2) = 0)  THEN last_fault_code := 2;  last_fault_dmin := dmin_clamped; END_IF;
-    IF f_incl_frozen AND (((prev_active_mask / 4) MOD 2) = 0)  THEN last_fault_code := 3;  last_fault_dmin := dmin_clamped; END_IF;
-    IF f_lim_east    AND (((prev_active_mask / 8) MOD 2) = 0)  THEN last_fault_code := 4;  last_fault_dmin := dmin_clamped; END_IF;
-    IF f_lim_west    AND (((prev_active_mask / 16) MOD 2) = 0) THEN last_fault_code := 5;  last_fault_dmin := dmin_clamped; END_IF;
-    IF f_plant_comm  AND (((prev_active_mask / 32) MOD 2) = 0) THEN last_fault_code := 6;  last_fault_dmin := dmin_clamped; END_IF;
-    IF a_wind_oor    AND (((prev_active_mask / 64) MOD 2) = 0) THEN last_fault_code := 7;  last_fault_dmin := dmin_clamped; END_IF;
-    IF a_wind_high   AND (((prev_active_mask / 128) MOD 2) = 0) THEN last_fault_code := 8; last_fault_dmin := dmin_clamped; END_IF;
-    IF a_scada_comm  AND (((prev_active_mask / 256) MOD 2) = 0) THEN last_fault_code := 9; last_fault_dmin := dmin_clamped; END_IF;
-    IF a_cmd_rej     AND (((prev_active_mask / 512) MOD 2) = 0) THEN last_fault_code := 10; last_fault_dmin := dmin_clamped; END_IF;
+    IF latched_before = 0 THEN
+      IF a_cmd_rej AND (((prev_active_mask / 512) MOD 2) = 0) THEN last_fault_code := 10; last_fault_dmin := dmin_clamped; END_IF;
+      IF a_scada_comm AND (((prev_active_mask / 256) MOD 2) = 0) THEN last_fault_code := 9; last_fault_dmin := dmin_clamped; END_IF;
+      IF a_wind_high AND (((prev_active_mask / 128) MOD 2) = 0) THEN last_fault_code := 8; last_fault_dmin := dmin_clamped; END_IF;
+      IF a_wind_oor AND (((prev_active_mask / 64) MOD 2) = 0) THEN last_fault_code := 7; last_fault_dmin := dmin_clamped; END_IF;
+      IF f_plant_comm AND (((prev_active_mask / 32) MOD 2) = 0) THEN last_fault_code := 6; last_fault_dmin := dmin_clamped; END_IF;
+      IF f_lim_west AND (((prev_active_mask / 16) MOD 2) = 0) THEN last_fault_code := 5; last_fault_dmin := dmin_clamped; END_IF;
+      IF f_lim_east AND (((prev_active_mask / 8) MOD 2) = 0) THEN last_fault_code := 4; last_fault_dmin := dmin_clamped; END_IF;
+      IF f_incl_frozen AND (((prev_active_mask / 4) MOD 2) = 0) THEN last_fault_code := 3; last_fault_dmin := dmin_clamped; END_IF;
+      IF f_incl_oor AND (((prev_active_mask / 2) MOD 2) = 0) THEN last_fault_code := 2; last_fault_dmin := dmin_clamped; END_IF;
+      IF f_overcurr AND ((prev_active_mask MOD 2) = 0) THEN last_fault_code := 1; last_fault_dmin := dmin_clamped; END_IF;
+    END_IF;
     (* Mark only newly raised bits as unacknowledged, so an ACK is not undone by another alarm *)
     IF f_overcurr    AND ((prev_active_mask MOD 2) = 0) AND ((unack_mask MOD 2) = 0)         THEN unack_mask := unack_mask + 1;   END_IF;
     IF f_incl_oor    AND (((prev_active_mask / 2) MOD 2) = 0) AND (((unack_mask / 2) MOD 2) = 0)   THEN unack_mask := unack_mask + 2;   END_IF;
@@ -892,7 +952,7 @@ def generate_main_st() -> Path:
   prev_active_mask := active_mask;
 
   (* Remaining wind-clear dwell seconds *)
-  IF a_wind_high THEN
+  IF a_wind_high OR wind_hold THEN
     dwell_rem_tmp := (eff_wind_dwell_ms - wind_clear_ms) / 1000;
     IF dwell_rem_tmp < 0 THEN dwell_rem_tmp := 0; END_IF;
     plc_wind_dwell_rem_s := DINT_TO_INT(dwell_rem_tmp);
@@ -928,6 +988,7 @@ def generate_main_st() -> Path:
   plc_cmd_reject_code := cmd_reject_code;
   plc_mode_flags      := mode_flags_tmp;
   plc_heartbeat       := hb_counter;
+  plc_cfg_status      := cfg_status;
 END_PROGRAM
 """
 

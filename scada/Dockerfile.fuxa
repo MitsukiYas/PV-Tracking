@@ -1,4 +1,4 @@
-FROM frangoteam/fuxa:latest
+FROM frangoteam/fuxa@sha256:9f01cdc529f3d2e5ec9db3130bb1f40ef44c3e964acab95c77bc3b13c1875079
 
 # Pre-install modbus-serial so Modbus TCP survives docker compose down/up cleanly
 WORKDIR /usr/src/app/FUXA/server
