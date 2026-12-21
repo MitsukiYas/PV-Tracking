@@ -15,8 +15,8 @@ Run with [`tests/run_e5_fault_sil.py`](run_e5_fault_sil.py). Results: [`tests/e5
 | FT-01 | 19 m/s gust from 55°, 15 min of changing wind, 600 s wait | REQ-03, 07, 08 | Stow in 119.5 s; 0 motor starts in 900 s of 12–15 m/s wind; tracking again after 600 s | **PASS** |
 | FT-02 | Blocked motor, 16 A | REQ-10, 15 | Fault 2 s after the overcurrent starts | **PASS** |
 | FT-03 | Inclinometer frozen, row not moving, sensors out of range | REQ-11 | 5 s / 5 s / 0.3 s (inclinometer) and 0.5 s (anemometer) | **PASS** |
-| FT-04 | Limit switch pressed while moving | REQ-12 | Motor command at zero in 31.3 ms (median) and 49.1 ms (worst of 10), real time | **PASS** |
-| FT-05 | Tracker communication lost; SCADA container stopped | REQ-13 | Fault in 3 s; with the SCADA stopped, full stow from 37.51° in 80.25 s | **PASS** |
+| FT-04 | Limit switch pressed while moving | REQ-12 | Motor command at zero in 22.7 ms (median) and 45.9 ms (worst of 10), real time | **PASS** |
+| FT-05 | Tracker communication lost; SCADA container stopped | REQ-13 | Fault in 3 s; with the SCADA stopped, full stow from 37.51° in 80.5 s | **PASS** |
 | FT-06 | Invalid operator orders | REQ-15 | +70° rejected (code 1); manual mode in wind rejected (code 2) | **PASS** |
 | FT-07 | PLC container restarted: healthy, with a fault, in wind | REQ-14 | Check of 2 s before moving; never moves with the fault; starts stowed at 13 m/s | **PASS** |
 | FT-08 | Motor jam during a wind stow | Priority | Fault takes over in 2.05 s, motor off | **PASS** |
@@ -48,7 +48,7 @@ Ten trials with the motor at full command, each at a random moment of the PLC sc
 
 ### FT-05: lost communication
 
-The FUXA container is really stopped with `docker stop`. The PLC raises a warning 5.65 s after the stop command, keeps tracking, and completes the stow by itself when the gust arrives. The warning clears when FUXA starts again.
+The FUXA container is really stopped with `docker stop`. The PLC raises a warning 5.55 s after the stop command, keeps tracking, and completes the stow by itself when the gust arrives. The warning clears when FUXA starts again.
 
 ### FT-07: PLC restart
 
@@ -73,7 +73,7 @@ On each side: the reset is rejected (code 5) while the switch is pressed, and th
 | Jam | Stops after 2.25 s |
 | Row not moving, noisy inclinometer, 5 trials | Stops after 5 s |
 | Opposite switch also pressed | Stops at once |
-| SCADA container stopped | Stops 4.6 s after the `docker stop` command, at 59.69° |
+| SCADA container stopped | Stops 5.65 s after the `docker stop` command, at 59.55° |
 | Switch reads pressed at 20° | Command rejected (code 7), no movement |
 
 ### FT-10: wind entry and anemometer faults
@@ -84,7 +84,7 @@ On each side: the reset is rejected (code 5) while the switch is pressed, and th
 
 ## SCADA record (REQ-16)
 
-FUXA recorded 19 alarms in the 3.7 minutes of the tests on the main PLC, all of them from this run: [`scada_alarms_history.csv`](../scada/exports/scada_alarms_history.csv) and [`scada_trends.csv`](../scada/exports/scada_trends.csv) (291 rows).
+FUXA recorded 19 alarms in the 3.7 minutes of the tests on the main PLC, all of them from this run: [`scada_alarms_history.csv`](../scada/exports/scada_alarms_history.csv) and [`scada_trends.csv`](../scada/exports/scada_trends.csv) (285 rows).
 
 | Alarm | Records |
 |---|---|

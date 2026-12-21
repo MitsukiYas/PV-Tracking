@@ -24,11 +24,11 @@ Five runs on four dates:
 
 | Run | Conditions | Error RMS (limit 1.0°) | Maximum error (limit 1.5°) | Motor starts (limit 120) | Motor energy | Largest angle at night (limit 1.0°) | Verdict |
 |---|---|---|---|---|---|---|---|
-| NT-01 | flat, 20 Mar | 0.61° | 1.42° | 99 | 4.51 Wh | 0.22° | **PASS** |
-| NT-02 | slope, 20 Mar | 0.70° | 1.48° | 91 | 4.82 Wh | 0.23° | **PASS** |
-| NT-03a | slope, 21 Jun | 0.68° | 1.46° | 91 | 4.83 Wh | 0.23° | **PASS** |
-| NT-03b | slope, 21 Dec | 0.64° | 1.68° (**over**) | 93 | 4.87 Wh | 0.23° | **PARTIAL** (maximum error) |
-| NT-03c | slope, 22 Sep | 0.61° | 1.47° | 92 | 4.87 Wh | 0.29° | **PASS** |
+| NT-01 | flat, 20 Mar | 0.63° | 1.46° | 97 | 4.48 Wh | 0.23° | **PASS** |
+| NT-02 | slope, 20 Mar | 0.70° | 1.37° | 91 | 4.82 Wh | 0.23° | **PASS** |
+| NT-03a | slope, 21 Jun | 0.61° | 1.38° | 93 | 4.89 Wh | 0.22° | **PASS** |
+| NT-03b | slope, 21 Dec | 0.64° | 1.38° | 93 | 4.87 Wh | 0.23° | **PASS** |
+| NT-03c | slope, 22 Sep | 0.62° | 1.40° | 93 | 4.90 Wh | 0.22° | **PASS** |
 
 | Test | Scenario | Result | Verdict |
 |---|---|---|---|
@@ -42,15 +42,11 @@ The RMS and maximum error leave out the first 3 minutes of tracking, while the r
 
 ## Maximum error (REQ-02)
 
-After the first 3 minutes of tracking, one of the five runs goes over the 1.5° limit:
+After the first 3 minutes of tracking, the five runs stay below 1.5°. The largest error is 1.46°, on flat ground.
 
-| Run | Maximum | Time | Above 1.5° for |
-|---|---|---|---|
-| NT-03b | 1.68° | 07:38 | 0.50 s |
+**The margin is small.** The clock value sent to the PLC advances every 6 s, so a fast target moves in jumps. The error can be just below the 1.20° start threshold and grow by one jump before the motor starts. In an earlier set of runs, NT-03b reached 1.68° for 0.5 s, when the target on the slope moved at up to 5°/min. It is now limited to 2.9°/min ([below](#target-speed-req-05)). These are single runs, and the timing of the messages changes slightly from one to another.
 
-**Cause.** The clock value sent to the PLC advances every 6 s. When backtracking starts or ends, the target moves at up to 5°/min, about 0.5° per update. The error can be just below the 1.20° start threshold and pass 1.5° on the next update. The motor then starts and corrects it. The limit has not been changed, so REQ-02 is reported as not met in those runs.
-
-These errors are measured against the target inside the PLC. That target has its own error: at the end of morning backtracking, the 1-minute table differs from the exact angle by 0.97° to 1.99° for less than a minute (`test_e1_4_plc_table_largest_error` in [`test_tracking.py`](test_tracking.py)).
+These errors are measured against the target inside the PLC, which is not always the ideal angle: at the end of morning backtracking the speed limit separates them by 3.3° to 3.9° at most, and they are together again in less than 5 minutes.
 
 ### Sunrise and sunset
 
@@ -58,11 +54,11 @@ The row spends the night at 0°. At sunrise the first target is 10° on the slop
 
 | Run | Sunrise: largest error | Time above 1.5° | Sunset: largest error | Time above 1.5° | RMS with sunrise included |
 |---|---|---|---|---|---|
-| NT-01 | 3.3° | 3.5 s | 2.4° | 1.8 s | 0.61° |
-| NT-02 | 9.9° | 16.8 s | 29.8° | 56.2 s | 0.71° |
-| NT-03a | 9.9° | 16.8 s | 30.3° | 57.2 s | 0.69° |
+| NT-01 | 3.3° | 3.5 s | 3.5° | 4.0 s | 0.63° |
+| NT-02 | 9.9° | 16.8 s | 30.1° | 56.8 s | 0.71° |
+| NT-03a | 9.9° | 16.8 s | 30.8° | 58.2 s | 0.63° |
 | NT-03b | 9.9° | 16.8 s | 30.3° | 57.2 s | 0.65° |
-| NT-03c | 9.9° | 16.8 s | 30.5° | 57.8 s | 0.62° |
+| NT-03c | 9.9° | 16.8 s | 30.7° | 58.0 s | 0.63° |
 
 ### Corrections to earlier versions of this report
 
@@ -72,7 +68,24 @@ The row spends the night at 0°. At sunrise the first target is 10° on the slop
 
 ## Target speed (REQ-05)
 
-On the 10° slope the target reaches 4.59 to 5.29°/min for one or two minutes when morning backtracking ends. The requirement is 3°/min, so it is **not met** there. It is met on flat ground. This is a property of the target angle, not of the control: the motor can move at about 30°/min. It is checked by `test_e1_4_sloped_backtracking_rate_and_req05_audit` in [`test_tracking.py`](test_tracking.py).
+**Met since the target has a speed limit.** Where morning backtracking ends on the 10° slope, the ideal angle turns very fast: 14 to 17°/min for an instant, calculated every second. The tables of the PLC, with one point per minute, had 4.59 to 5.29°/min there. Earlier versions of this report gave only that second figure.
+
+`limit_target_rate` in [`target_angle.py`](../tracking/target_angle.py) now limits the target to 2.9°/min when the tables are made. The row always stays on the flatter side of the ideal angle, so it does not shade its neighbour.
+
+| Target of the PLC, every second | Slope, four dates | Flat, four dates |
+|---|---|---|
+| Maximum speed (limit 3°/min) | 2.90°/min | 1.87–2.16°/min |
+| Largest shade with the sun more than 0.5° over the plane of the ground | below 0.5% | below 0.1% |
+| Average difference from `pvlib` (limit 0.15°) | below 0.01° | below 0.01° |
+| Largest difference from the ideal angle | 3.3–3.9° | 0.3–0.6° |
+
+**An exception to "no shade".** For 27 to 54 s each morning, when the sun rises over the plane of the sloped ground, the light is almost parallel to the row. A rounding of 0.1° in the table is then enough to shade it, but there is almost no direct light to lose. The tables had this before the change too.
+
+It is checked by the `test_req05_...` tests in [`test_tracking.py`](test_tracking.py).
+
+### Shade on the row as it really moves
+
+REQ-05 is about the target. The row can be up to about 1.4° away from it, and it stops ahead of it on purpose. During backtracking, ahead means steeper, so the row does shade its neighbour a little: **about 50 minutes per day on the slope and 70 on flat ground**. On a clear day this costs 1.2% to 1.7% of the light with half-cut modules, or less than 0.1% if the loss is proportional to the shaded area. The energy analysis uses the ideal angle and does not include it. To repeat the calculation: `python tests/row_shade.py`.
 
 ## Motor starts (REQ-04)
 
@@ -97,4 +110,4 @@ When the physics was first computed with the motor off, the starts rose to betwe
 
 The motor no longer hunts, but at 5× and 10× the moves start and stop at different moments than at 1×. The delay of the MATLAB Modbus link is multiplied by the speed, and simulated time falls behind the PLC clock. **Use Simulink with the PLC only at 1×.** 60×, the example in REQ-17, was not tested.
 
-**Python runner: met for the step scheme it uses.** The 24-hour runs move the motor at 5× (0.25 s per scan) and advance 6 s per scan while it is stopped. Over the same 10 minutes this scheme differs from a run in real time by 0.34° RMS, with 2 motor starts against 2, and a maximum error of 1.33° against 1.27°.
+**Python runner: met for the step scheme it uses.** The 24-hour runs move the motor at 5× (0.25 s per scan) and advance 6 s per scan while it is stopped. Over the same 10 minutes this scheme differs from a run in real time by 0.09° RMS, with 2 motor starts against 2, and a maximum error of 1.32° against 1.25°. In an earlier run the difference was 0.34°, because one move started later.

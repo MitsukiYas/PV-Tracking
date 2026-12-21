@@ -54,7 +54,7 @@ Comparing the fleet median of the `220` active rows against our tracking kernel 
 - **Panels:** 28 half-cut modules of 550 W in portrait (15.4 kWp), Faiman cell temperature, -0.35 %/°C.
 - **Losses:** PVWatts v5 default values without the 3% for shading, which is calculated here: soiling 2%, mismatch 2%, wiring 2%, connections 0.5%, light-induced degradation 1.5%, nameplate 1%, availability 3%. Total 11.42%.
 - **Inverter:** constant efficiency of 96%, without clipping. The results are AC.
-- **Own consumption:** motor 1.77 kWh/year (mean of the 24-hour runs on the slope) plus controller 13.1 kWh/year (1.5 W all year, the budget of the electronics specification).
+- **Own consumption:** motor 1.78 kWh/year (mean of the 24-hour runs on the slope) plus controller 13.1 kWh/year (1.5 W all year, the budget of the electronics specification).
 
 ### 2.2 Results
 
@@ -67,7 +67,7 @@ Comparing the fleet median of the `220` active rows against our tracking kernel 
 
 **Net of its own consumption**, the slope-aware tracker produces **5,930 kWh/year more per row than the fixed structure (+19.30%)**. The controller uses about 7 times more energy than the motor. Together they take 0.04% of the production.
 
-**Left out:** reflection on the glass, light on the back of the panels, and the sky that each row hides from its neighbours. The fixed structure is assumed to have no shade between its rows. So the gain is an estimate, not a yield study.
+**Left out:** reflection on the glass, light on the back of the panels, and the sky that each row hides from its neighbours. The fixed structure is assumed to have no shade between its rows, and the tracker to follow its ideal angle exactly. In the simulated days the moving row has some shade, which costs 1.2% to 1.7% of the light of a clear day with half-cut modules ([details](../tests/normal_tests.md#shade-on-the-row-as-it-really-moves)). So the gain is an estimate, not a yield study.
 
 ### 2.3 How the gain depends on the shading model
 

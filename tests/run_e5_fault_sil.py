@@ -193,7 +193,15 @@ def ft09_limit_escape(host: str) -> dict:
 def fuxa_ack() -> None:
     """Acknowledge in FUXA, so the next occurrence of the same alarm is recorded as a new one."""
     for alarm in requests.get(f"{FUXA_URL}/api/alarms", timeout=5).json():
-        requests.post(f"{FUXA_URL}/api/alarmack", json={"params": alarm["name"]}, timeout=5)
+        # FUXA can fail to save an alarm (SQLite: "transaction within a transaction") and then it never answers
+        for attempt in range(3):
+            try:
+                requests.post(f"{FUXA_URL}/api/alarmack", json={"params": alarm["name"]}, timeout=5)
+                break
+            except requests.ReadTimeout:
+                print(f"FUXA did not answer the acknowledgement of {alarm['name']} (attempt {attempt + 1})")
+                if attempt == 2:
+                    raise
 
 
 def show_to_scada(loop: Loop, seconds: float = 3.5, **kw) -> None:

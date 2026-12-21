@@ -20,6 +20,8 @@ from tracking.target_angle import (
     compute_shaded_fraction,
     compute_true_tracking_angle,
     interpolate_plc_table,
+    compute_ideal_angle_unclamped,
+    limit_target_rate,
 )
 
 
@@ -240,37 +242,56 @@ def test_e1_4_sloped_backtracking_matches_pvlib_and_prevents_shading(day_key):
     assert shaded_ignored.max() > 0.35, "Expected significant shading when slope is ignored"
 
 
-def test_e1_4_sloped_backtracking_rate_and_req05_audit():
-    """Measure sloped (+10 deg) angular rate across all 4 seasons (Review Finding 4.3 / REQ-05).
+def _table_every_second(day_key, name, slope):
+    """Target that the PLC gets from its table, with the ideal angle and the shade, every second of the day."""
+    table = pd.read_csv("tracking/plc_angle_table.csv")[f"{day_key}_{name}_deg"].to_numpy()
+    seconds = np.arange(5 * 3600, 19 * 3600)
+    sp = get_pvlib_solar_position(pd.Timestamp(REPRESENTATIVE_DAYS[day_key], tz=DEFAULT_SITE.timezone)
+                                  + pd.to_timedelta(seconds, unit="s"), DEFAULT_SITE)
+    day = sp["apparent_elevation"].to_numpy() >= DEFAULT_TRACKER.min_elevation
+    zen, az = sp["apparent_zenith"].to_numpy()[day], sp["azimuth"].to_numpy()[day]
+    target = interpolate_plc_table(table, seconds[day] / 60.0)
+    ideal = compute_backtracking_angle(zen, az, cross_axis_tilt=slope, clamp_sub_slope=slope != 0.0)
+    shade = compute_shaded_fraction(target, zen, az, cross_axis_tilt=slope)
+    # Height of the sun over the plane of the ground, in the plane across the rows
+    over_ground = 90.0 - np.abs(compute_ideal_angle_unclamped(zen, az) - slope)
+    pv = pvlib.tracking.singleaxis(zen, az, axis_tilt=0.0, axis_azimuth=180.0, max_angle=DEFAULT_TRACKER.max_angle,
+                                   backtrack=True, gcr=DEFAULT_TRACKER.gcr, cross_axis_tilt=slope)["tracker_theta"]
+    return target, ideal, shade, over_ground, np.asarray(pv)
 
-    On flat ground, |dtheta/dt| stays strictly < 3.0 deg/min (REQ-05 met).
-    On a +10 deg West-down slope with clamp_sub_slope=True, the arccos exit knee at morning
-    backtracking completion briefly reaches 4.5-5.3 deg/min for 1-2 min (still << 30 deg/min
-    actuator slew limit, zero step discontinuities, but transiently above the 3.0 deg/min
-    REQ-05 target — documented honestly as Not Met transiently in docs/requirements.md).
-    """
-    for day_key, date_str in REPRESENTATIVE_DAYS.items():
-        times = _day_times(date_str, freq="1min")
+
+@pytest.mark.parametrize("name, slope", [("sloped", 10.0), ("flat", 0.0)])
+@pytest.mark.parametrize("day_key", list(REPRESENTATIVE_DAYS))
+def test_req05_plc_target_speed_shade_and_pvlib(day_key, name, slope):
+    """REQ-05 on the tables of the PLC: at most 3 deg/min, no shade, and pvlib within 0.15 deg on average."""
+    target, ideal, shade, over_ground, pv = _table_every_second(day_key, name, slope)
+    assert np.abs(np.diff(target)).max() * 60.0 <= 3.0
+
+    # At less than 0.5 deg over the ground, a rounding of 0.1 deg shades a row that gets almost no light
+    assert shade[over_ground > 0.5].max() < 0.005
+    grazing = (over_ground > 0.0) & (over_ground <= 0.5)
+    assert (shade[grazing] > 0.005).sum() < 60, "lasts less than a minute"
+
+    assert np.abs(target - pv)[over_ground > 0.0].mean() < 0.15
+    late = np.abs(target - ideal)
+    assert late.max() < 4.0 and (late > 0.1).sum() < 5 * 60, "back on the ideal angle in less than 5 minutes"
+    if name == "sloped":
+        assert np.abs(np.diff(ideal)).max() * 60.0 > 10.0, "without the limit the ideal angle is much faster"
+
+
+def test_req05_limited_angle_is_never_steeper_than_the_ideal_one():
+    """The limit works in both directions and in any month, on slopes down to the West and to the East."""
+    for date in pd.date_range("2026-01-15", periods=12, freq="MS") + pd.Timedelta(days=14):
+        times = pd.date_range(date, periods=17280, freq="5s", tz=DEFAULT_SITE.timezone)
         sp = get_pvlib_solar_position(times, DEFAULT_SITE)
-        ang = compute_backtracking_angle(
-            sp["apparent_zenith"],
-            sp["azimuth"],
-            gcr=DEFAULT_TRACKER.gcr,
-            cross_axis_tilt=DEFAULT_TRACKER.cross_axis_tilt,
-            axis_tilt=0.0,
-            axis_azimuth=180.0,
-            max_angle=DEFAULT_TRACKER.max_angle,
-            min_elevation=DEFAULT_TRACKER.min_elevation,
-            night_stow=0.0,
-            clamp_sub_slope=True,
-        )
-        day_mask = sp["apparent_elevation"].to_numpy() >= DEFAULT_TRACKER.min_elevation
-        diffs = np.abs(np.diff(ang[day_mask]))
-        max_rate = float(diffs.max())
-        mins_over_3 = int(np.sum(diffs > 3.0))
-        # Physical smoothness bound (<< 30 deg/min actuator slew) and narrow transient window (<= 5 min)
-        assert max_rate < 6.0, f"{day_key}: unexpected discontinuity {max_rate:.2f} deg/min"
-        assert 1 <= mins_over_3 <= 5, f"{day_key}: expected brief 1-5 min morning knee >3 deg/min, got {mins_over_3}"
+        sp = sp[sp["apparent_elevation"] >= 0.0]
+        for slope in (10.0, 0.0, -10.0):
+            ideal = compute_backtracking_angle(sp["apparent_zenith"], sp["azimuth"], cross_axis_tilt=slope, clamp_sub_slope=True)
+            lim = limit_target_rate(ideal, 5.0, slope)
+            assert np.abs(np.diff(lim)).max() * 12.0 <= 2.9 + 1e-6
+            assert (np.abs(lim - slope) <= np.abs(ideal - slope) + 1e-9).all()
+            assert compute_shaded_fraction(lim, sp["apparent_zenith"], sp["azimuth"], cross_axis_tilt=slope)[
+                np.abs(compute_ideal_angle_unclamped(sp["apparent_zenith"], sp["azimuth"]) - slope) < 89.5].max() < 1e-6
 
 
 def test_e1_4_plc_lookup_table_interpolation_accuracy(tmp_path):
@@ -306,28 +327,6 @@ def test_e1_4_plc_lookup_table_interpolation_accuracy(tmp_path):
         err = np.abs(exact[day] - interp[day])
         assert err.mean() < 0.02, f"{label}: PLC table MAE too high: {err.mean():.4f} deg"
         assert np.percentile(err, 99) < 0.05, f"{label}: PLC table P99 error too high: {np.percentile(err, 99):.4f} deg"
-
-
-# Largest error of the 1-minute tables, at 1 s resolution: slope and flat ground [deg]
-TABLE_MAX_ERROR = {"mar_equinox": (1.45, 0.57), "jun_solstice": (1.99, 0.59), "sep_equinox": (1.73, 0.34), "dec_solstice": (0.97, 0.47)}
-
-
-@pytest.mark.parametrize("day_key", list(REPRESENTATIVE_DAYS))
-def test_e1_4_plc_table_largest_error(day_key):
-    """The P99 above hides the corner where morning backtracking ends. There the target bends inside one minute
-    and the straight line between two table points misses it by up to 2 deg, for less than a minute."""
-    table = pd.read_csv("tracking/plc_angle_table.csv")
-    seconds = np.arange(5 * 3600, 19 * 3600)
-    times = pd.Timestamp(REPRESENTATIVE_DAYS[day_key], tz=DEFAULT_SITE.timezone) + pd.to_timedelta(seconds, unit="s")
-    sp = get_pvlib_solar_position(times, DEFAULT_SITE)
-    day = sp["apparent_elevation"].to_numpy() >= 2.2
-    for name, slope, expected in zip(("sloped", "flat"), (DEFAULT_TRACKER.cross_axis_tilt, 0.0), TABLE_MAX_ERROR[day_key]):
-        exact = compute_backtracking_angle(sp["apparent_zenith"], sp["azimuth"], gcr=DEFAULT_TRACKER.gcr, cross_axis_tilt=slope,
-                                           max_angle=DEFAULT_TRACKER.max_angle, min_elevation=DEFAULT_TRACKER.min_elevation,
-                                           night_stow=0.0, clamp_sub_slope=True)
-        err = np.abs(np.asarray(exact) - np.interp(seconds / 60.0, table["minute_of_day"], table[f"{day_key}_{name}_deg"]))[day]
-        assert abs(err.max() - expected) < 0.02, f"{day_key} {name}: {err.max():.3f} deg"
-        assert (err > 0.5).sum() < 60, "lasts less than a minute"
 
 
 def test_e5_4_direct_light_agrees_with_the_sun():
