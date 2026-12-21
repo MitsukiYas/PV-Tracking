@@ -7,6 +7,8 @@
 | NT-01, NT-02, NT-03, NT-05 | Python version of the plant model ([`run_e5_normal_sil.py`](run_e5_normal_sil.py)) | OpenPLC and FUXA in Docker |
 | NT-04 | Simulink ([`run_e5_nt4_pacing.m`](../model/run_e5_nt4_pacing.m)) | OpenPLC in Docker |
 
+**Why Python for the 24-hour days.** Connected to the PLC, Simulink runs slower than real time (768 s for 600 simulated seconds), so one day would take about 31 hours. It cannot be accelerated, because at 5× and 10× the motor hunts ([NT-04](#simulation-speed-req-17)). The Python runner takes about 9 minutes per day.
+
 The Python and Simulink models give the same motion within 0.002° RMS for the same inputs ([parity test](test_plant_parity.py)).
 
 Results: [`e5_normal_results.json`](e5_normal_results.json), with the full series in [`e5_normal_timeseries.npz`](e5_normal_timeseries.npz).

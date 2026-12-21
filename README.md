@@ -49,7 +49,7 @@ flowchart LR
 
 - **PLC:** OpenPLC Runtime v4, Structured Text, 50 ms scan. All the protections live here, so the tracker stays protected if the SCADA goes down. Priority is fault, then wind, then everything else; [the reasons are written down](docs/plc_design.md#why-a-fault-has-priority-over-wind).
 - **Tracker model:** 24 V motor, self-locking worm gear with 0.40° backlash, a row of 28 modules, wind load, sensors with noise, and faults that can be switched on.
-- **Which model each test uses:** the 24-hour and fault tests run a Python version of the Simulink model, because it is faster. Both give the same motion within 0.002° RMS ([parity test](tests/test_plant_parity.py)). Only test NT-04 connects Simulink itself to the PLC.
+- **Which model each test uses:** the 24-hour and fault tests run a Python version of the Simulink model. The reason is time: connected to the PLC, Simulink would need about 31 hours for one simulated day, and running it faster gives invalid results. The Python version takes about 9 minutes. Both give the same motion within 0.002° RMS ([parity test](tests/test_plant_parity.py)). Only test NT-04 connects Simulink itself to the PLC.
 - **Communication:** Modbus TCP, with one writer per register ([variable map](docs/variable_map.md)).
 
 ## Limitations

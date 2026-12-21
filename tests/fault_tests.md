@@ -4,7 +4,7 @@ Run on 2026-12-20 with [`tests/run_e5_fault_sil.py`](run_e5_fault_sil.py). Resul
 
 **What was running**
 
-- **Tracker:** Python version of the plant model, with the parameters of [`model/tracker_params.m`](../model/tracker_params.m). It matches the Simulink model within 0.002° RMS ([parity test](test_plant_parity.py)). Simulink itself was not used in these tests.
+- **Tracker:** Python version of the plant model, with the parameters of [`model/tracker_params.m`](../model/tracker_params.m). It matches the Simulink model within 0.002° RMS ([parity test](test_plant_parity.py)). Simulink itself was not used in these tests: they share the runner of the 24-hour tests, which is in Python because Simulink is too slow for them ([decision log](../docs/decision_log.md)).
 - **PLC:** OpenPLC Runtime v4 in Docker, 50 ms scan.
 - **SCADA:** FUXA in Docker.
 
