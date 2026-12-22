@@ -27,9 +27,12 @@ The site is hypothetical: the climate of Yura (Arequipa, Peru) with an assumed 1
 | Fault scenarios | 10 of 10 pass | [fault tests](tests/fault_tests.md) |
 | Sun position vs a real plant in Colorado | 0.13–0.23° mean error at midday on 10 of 11 days, **after correcting its tracker clock by 1 hour** (about 24° without it) | [real plant](docs/real_plant_comparison.md) |
 
-### Requirements that are not fully met
+### Requirements
 
-- **Accelerated Simulink runs (0.5°):** at 10× they differ from the 1× run by 0.96° RMS and the motor hunts. At 5× the last run was inside the limit (0.43°) and the one before was not (0.63°), so Simulink should only be used with the PLC at 1×. Even that run took 30% longer than real time. The 24-hour tests use the Python runner, which was checked separately (0.06°).
+All 18 requirements are met in simulation. Two of them with conditions that matter:
+
+- **Tracking error (1.5°):** with the inclinometer 0.3° off, the worst it may be, the error reaches 1.49°, almost without margin. A sudden reversal of a strong wind can pass the limit for some seconds.
+- **Accelerated Simulink (0.5°):** the runs match the 1× run exactly, but 120× is only the longest step. A full day averages 17×.
 
 Details are in the [normal test report](tests/normal_tests.md).
 
@@ -48,7 +51,7 @@ flowchart LR
 
 - **PLC:** OpenPLC Runtime v4, Structured Text, 50 ms scan. All the protections live here, so the tracker stays protected if the SCADA goes down. Priority is fault, then wind, then everything else; [the reasons are written down](docs/plc_design.md#why-a-fault-has-priority-over-wind).
 - **Tracker model:** 24 V motor, self-locking worm gear with 0.40° backlash, a row of 28 modules, wind load, sensors with noise, and faults that can be switched on.
-- **Which model each test uses:** the 24-hour and fault tests run a Python version of the Simulink model. The reason is time: connected to the PLC, Simulink would need about 31 hours for one simulated day, and running it faster gives invalid results. The Python version takes about 21 minutes. Both give the same motion within 0.002° RMS ([parity test](tests/test_plant_parity.py)). Only test NT-04 connects Simulink itself to the PLC.
+- **Which model each test uses:** the 24-hour and fault tests run a Python version of the Simulink model. The reason was time: when they were made, Simulink with the PLC needed about 31 hours for one simulated day. It now takes 86 minutes, and a full day in Simulink agrees with the Python one ([NT-04](tests/normal_tests.md#simulation-speed-req-17)). Both give the same motion within 0.002° RMS ([parity test](tests/test_plant_parity.py)). Only test NT-04 connects Simulink itself to the PLC.
 - **Communication:** Modbus TCP, with one writer per register ([variable map](docs/variable_map.md)).
 
 ## Limitations

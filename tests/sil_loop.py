@@ -215,6 +215,7 @@ class Loop:
         self.extra_scans = 0
         self.heartbeat = 1
         self.on = True               # False: stop the plant heartbeat
+        plc.mb.write_registers(40, [0])  # free-running clock, also after a Simulink run
         self.rx = plc.read()
         self.u = 0.0
 

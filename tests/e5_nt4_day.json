@@ -1,0 +1,15 @@
+{
+  "window": "day",
+  "start_min": 0,
+  "sim_duration_s": 86400,
+  "start_angle_deg": 0,
+  "runs": {
+    "speed": 120,
+    "wall_s": 5183.2,
+    "average_speed": 16.67,
+    "starts": 106,
+    "end_angle_deg": -0.324,
+    "max_error_to_target_deg": 1.197,
+    "rms_error_to_target_deg": 0.534
+  }
+}

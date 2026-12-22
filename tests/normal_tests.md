@@ -8,7 +8,7 @@
 | NT-05 | Python version | OpenPLC and FUXA in Docker |
 | NT-04 | Simulink ([`run_e5_nt4_pacing.m`](../model/run_e5_nt4_pacing.m)) | OpenPLC in Docker |
 
-**Why Python for the 24-hour days.** Connected to the PLC, Simulink runs slower than real time (769 s for 600 simulated seconds), so one day would take about 31 hours. It cannot be accelerated, because the accelerated moves do not reliably match those at 1× ([NT-04](#simulation-speed-req-17)). The Python runner takes about 21 minutes per day, and the five days run at the same time.
+**Why Python for the 24-hour days.** When these tests were made, Simulink with the PLC was slower than real time (about 31 hours per day) and could not be accelerated. That was solved on 2026-12-21, and a full day in Simulink now takes 86 minutes and agrees with the Python run ([NT-04](#simulation-speed-req-17)). The Python runner is kept because it runs many days at once. The Python runner takes about 21 minutes per day, and the five days run at the same time.
 
 The Python and Simulink models give the same motion within 0.002° RMS for the same inputs ([parity test](test_plant_parity.py)).
 
@@ -32,7 +32,7 @@ Five runs on four dates:
 
 | Test | Scenario | Result | Verdict |
 |---|---|---|---|
-| NT-04 | Simulink at 5× and 10× against the 1× run, 10 simulated minutes | 0.43° and 0.96° RMS (limit 0.50°) | **FAIL** (10×) |
+| NT-04 | Simulink at up to 20×, 60× and 120× against the 1× run, in two windows of 10 and 20 minutes | 0.00° RMS (limit 0.50°), same motor starts | **PASS** |
 | NT-05 | Manual mode from the SCADA: go to +25°, stop while moving, back to automatic | Reached 25.03°, the stop cut the motor, tracking resumed | **PASS** |
 | NT-06 | 30 min of night, 13 m/s wind reversing every 30 s | Row between -0.31° and 0.12°, 0 motor starts | **PASS** |
 | NT-07 | The five days with the inclinometer 0.3° off, to each side | Maximum error 1.40° to 1.49°, 106–115 starts ([details](#maximum-error-req-02)) | **PASS** |
@@ -118,19 +118,36 @@ When the physics was first computed with the motor off, the starts rose to betwe
 
 ## Simulation speed (REQ-17)
 
-**Simulink, NT-04: not met.** The same 10 minutes of tracking were run at 1×, 5× and 10×:
+**Simulink, NT-04: met since 2026-12-21.** The accelerated runs give the same movement as the 1× run, to the 0.001° that is saved. Two windows on the slope, 20 March:
 
-| | 1× | 5× | 10× |
-|---|---|---|---|
-| RMS difference from the 1× run | – | 0.43° | 0.96° |
-| Maximum difference | – | 1.62° | 2.22° |
-| Difference at the end | – | 0.46° | 0.80° |
-| Motor starts | 2 | 2 | 17 |
-| Time it should take | 600 s | 120 s | 60 s |
-| Time it took | 769 s | 187 s | 94 s |
+| | 10:00 to 10:10 | 08:00 to 08:20, the fastest target of the day |
+|---|---|---|
+| RMS difference from 1×, at up to 20×, 60× and 120× | 0.00° | 0.00° |
+| Motor starts, in every run | 2 | 11 |
+| Average speed at up to 20×, 60× and 120× | 7.6×, 9.8×, 11.2× | 2.4×, 2.4×, 2.4× |
 
-**The 1× run was not exactly real time.** It took 769 s for 600 simulated seconds, because each exchange between MATLAB and the PLC takes about 65 ms instead of 50 ms. The PLC clock therefore ran about 30% faster than the model. The differences above are measured against that run and not against perfect real time.
+**The average speed is much lower than the nominal one.** "Up to 120×" is the longest step, used only while the motor is stopped and no start is near. An average of 60× was not reached. In the second window the row ends with an error of 0.87°, close to the start threshold, and most of its 20 minutes run with short steps.
 
-At 5× this run is inside the limit, but the one before the control change was not (0.63°), so it is not a reliable result. At 10× the motor hunts: 17 starts instead of 2. The delay of the MATLAB Modbus link is multiplied by the speed, and simulated time falls behind the PLC clock. **Use Simulink with the PLC only at 1×.** 60×, the example in REQ-17, was not tested.
+**A full day in Simulink with the PLC** (`run_e5_nt4_pacing('day')`), NT-02 conditions, against the Python runner:
+
+| | Simulink | Python runner |
+|---|---|---|
+| Error RMS | 0.53° | 0.53° |
+| Maximum error | 1.20° | 1.27° |
+| Motor starts | 106 | 107 |
+| Time it took | 86 min (average 17×) | 21 min |
+
+**What was wrong before.** The PLC scans every 50 ms, whatever Simulink does, and an exchange with MATLAB could take longer. Each delay was multiplied by the speed: at 10× the difference was 0.96° RMS, with 17 motor starts instead of 2. Even the 1× run had its two clocks 30% apart. Now:
+
+- The PLC advances its simulated clock once per message (`%MW40`), by the time that the message says. A slow exchange makes the run longer and does not change it.
+- The step is 0.05 s while the motor is on and from 0.93° of error until it starts, because sensor noise decides the exact moment.
+- Every run starts with the same last direction in the PLC, which pauses 1 s before reversing.
+
+**Limits**
+
+- In a long step the PLC sees the wind up to 6 s late. For wind and fault tests, use 1×.
+- The runs are equal because they use the same noise and the same starting point. In an offline copy of the model, two real-time runs with different noise differ by about 0.5° RMS in these windows.
+- This mode is only for simulation. The 3 s communication watchdog keeps counting real time in it, which is tested in [`test_plc_live.py`](test_plc_live.py).
+- As a check of the mode itself, the first window was also run in Python against the PLC with its normal clock: 0.20° RMS from the Simulink run at 1×, with other noise, and the same 2 starts.
 
 **Python runner: met for the step scheme it uses.** The 24-hour runs move the motor in real time. While it is stopped they advance up to 6 s per scan, or less when the target is fast, so that it never moves more than about 0.05° between two scans. Over the same 10 minutes this scheme differs from a run in real time by 0.06° RMS, with 2 motor starts against 2, and a maximum error of 1.12° against 1.11°.

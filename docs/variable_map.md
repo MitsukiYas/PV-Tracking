@@ -40,7 +40,7 @@
 
 ---
 
-## 3. PLC → Plant & SCADA (`OpenPLC` writes ONLY: `%MW20..%MW37`)
+## 3. PLC → Plant & SCADA (`OpenPLC` writes ONLY: `%MW20..%MW38`)
 
 | Name | IEC Addr | Modbus (0-based / 1-based) | Type | Unit & Scale | Values / Range | Readers | Description |
 |---|---|---|---|---|---|---|---|
@@ -62,6 +62,9 @@
 | `plc_heartbeat` | `%MW35` | `35` / `36` (`40036`) | `INT` | Counter | `0..30000` | Simulink, FUXA | Incremented every `50 ms` PLC scan |
 | `plc_table_target_cdeg` | `%MW36` | `36` / `37` (`40037`) | `INT` | `0.01°` (`×100`) | `-5500..+5500` | FUXA | Raw solar lookup-table target (even when overridden by Wind/Manual) |
 | `plc_cfg_status` | `%MW37` | `37` / `38` (`40038`) | `INT` | Enum | `0..6` | FUXA | Settings check: `0` = all in use; `1..6` = first one out of range (`%MW14..%MW19`), replaced by its default |
+| `plc_plant_hb_echo` | `%MW38` | `38` / `39` (`40039`) | `INT` | Counter | `0..30000` | Simulink | Last `plant_heartbeat` processed by the PLC |
+
+**Simulation only (the plant model writes it):** `plant_sim_sync`, `%MW40`, `40` / `41` (`40041`), `INT`. `1` = the simulated clock advances once per new `plant_heartbeat`; `0` (default) = it advances every scan.
 
 ---
 

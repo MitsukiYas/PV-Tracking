@@ -151,6 +151,34 @@ def test_target_uses_the_seconds_of_the_clock(plc):
         assert plc.read()["table"] == exact, bad
 
 
+def test_synchronised_simulation(plc):
+    """REQ-17. With %MW40 = 1 the simulated time advances once per message, however long the message takes."""
+    def message(loop, accel, wait_s=0.0):
+        loop.heartbeat = loop.heartbeat % 29000 + 1
+        plc.mb.write_registers(0, [int(loop.rx["incl_filt"] * 100) & 0xFFFF, 150, 0, 0, 7200, 0, accel, loop.heartbeat, 1, 0])
+        t0 = time.perf_counter()
+        while plc.mb.read_holding_registers(38, count=1).registers[0] != loop.heartbeat:
+            assert time.perf_counter() - t0 < 1.0, "message not processed"
+        time.sleep(wait_s)
+        return plc.read()["state"]
+
+    for accel, messages, wait_s in ((1, 60, 0.12), (20, 3, 0.8), (60, 1, 0.8)):  # 3 s of 15 m/s wind, in slow messages
+        loop = clean_start(plc)
+        plc.mb.write_registers(40, [1])
+        states = [message(loop, accel, wait_s) for _ in range(messages)]
+        assert states[:-1] == [TRACKING] * (messages - 1) and states[-1] == WIND, (accel, states)
+        plc.mb.write_registers(40, [0])
+
+    loop = clean_start(plc)  # the communication watchdog stays in real time
+    plc.mb.write_registers(40, [1])
+    message(loop, 1)
+    t0 = time.perf_counter()
+    while plc.read()["state"] != FAULT:
+        assert time.perf_counter() - t0 < 4.0
+    assert 2.8 <= time.perf_counter() - t0 <= 3.3 and plc.read()["cmd"] == 0.0
+    plc.mb.write_registers(40, [0])
+
+
 def test_start_threshold_soft_start_and_counter(plc):
     loop = clean_start(plc, t_min=600.0)
     starts, target = loop.rx["starts"], loop.rx["target"]

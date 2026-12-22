@@ -41,7 +41,7 @@ theta_init_deg = -10.0;   % Initial tracker angle [deg]
 sil_start_min  = 435.0;   % 07:15 local time [min]
 sil_day_sel    = 0;       % 0=Mar20, 1=Jun21, 2=Sep22, 3=Dec21
 sil_slope_mode = 1;       % 0=Flat (0 deg), 1=Sloped (+10 deg)
-sil_accel_x    = 1;       % keep at 1 while connected to the PLC
+sil_accel_x    = 1;       % longest step with the motor off, 1..120 (use 1 for wind and fault tests)
 sil_comm_dt    = 0.05;    % Modbus exchange interval [s simulated], one PLC scan
 open_system('solar_tracker_sil');
 ```
@@ -50,6 +50,6 @@ Press **Run** in Simulink (`model/run_e5_nt4_pacing.m` repeats the speed compari
 ---
 
 ## 2. Pacing & Acceleration Guidelines
-* **Interactive / Fault Demos:** Use `PacingRate = 1` (`sil_accel_x = 1`, `sil_comm_dt = 0.05 s`). Do not accelerate Simulink while it is connected to the PLC: the moves do not reliably match those at 1× (`NT-04`, see `tests/normal_tests.md`).
+* **Interactive / Fault Demos:** Use `PacingRate = 1` (`sil_accel_x = 1`, `sil_comm_dt = 0.05 s`). To go faster, turn pacing off and raise `sil_accel_x` up to `120`; keep `sil_comm_dt` at `0.05`. The movement is the same as at 1× (`NT-04`, see `tests/normal_tests.md`). `run_e5_nt4_pacing('day')` runs a full day in about 86 minutes.
 * **24-hour days:** use the Python runner, `python tests/run_e5_normal_sil.py`. It runs five days at the same time on separate PLCs, repeats them with a sensor error, takes about 40 minutes in total, and compares its step scheme with real time (`0.06°` RMS over 10 min).
 * **Watchdog Separation:** Plant (`3.0 s`) and SCADA (`5.0 s`) heartbeat watchdogs run on **wall-clock time**, whereas wind dwell (`600 s`) and fault debounce (`2–5 s`) scale cleanly by `sil_accel_x`.

@@ -1,0 +1,68 @@
+{
+  "window": "tracking",
+  "start_min": 600,
+  "sim_duration_s": 600,
+  "start_angle_deg": -35,
+  "runs": [
+    {
+      "speed": 1,
+      "wall_s": 617.7,
+      "average_speed": 0.97,
+      "starts": 2,
+      "end_angle_deg": -26.939,
+      "max_error_to_target_deg": 1.102,
+      "rms_error_to_target_deg": 0.514,
+      "rms_diff_deg": 0,
+      "max_diff_deg": 0,
+      "passed": true
+    },
+    {
+      "speed": 20,
+      "wall_s": 79,
+      "average_speed": 7.59,
+      "starts": 2,
+      "end_angle_deg": -26.939,
+      "max_error_to_target_deg": 1.102,
+      "rms_error_to_target_deg": 0.514,
+      "rms_diff_deg": 0,
+      "max_diff_deg": 0,
+      "passed": true
+    },
+    {
+      "speed": 60,
+      "wall_s": 61.5,
+      "average_speed": 9.76,
+      "starts": 2,
+      "end_angle_deg": -26.939,
+      "max_error_to_target_deg": 1.102,
+      "rms_error_to_target_deg": 0.514,
+      "rms_diff_deg": 0,
+      "max_diff_deg": 0,
+      "passed": true
+    },
+    {
+      "speed": 120,
+      "wall_s": 53.5,
+      "average_speed": 11.22,
+      "starts": 2,
+      "end_angle_deg": -26.939,
+      "max_error_to_target_deg": 1.102,
+      "rms_error_to_target_deg": 0.513,
+      "rms_diff_deg": 0,
+      "max_diff_deg": 0,
+      "passed": true
+    },
+    {
+      "speed": 120,
+      "wall_s": 53.8,
+      "average_speed": 11.15,
+      "starts": 2,
+      "end_angle_deg": -26.939,
+      "max_error_to_target_deg": 1.102,
+      "rms_error_to_target_deg": 0.513,
+      "rms_diff_deg": 0,
+      "max_diff_deg": 0,
+      "passed": true
+    }
+  ]
+}

@@ -108,7 +108,11 @@ The escape also stops after 40 s, on `MANUAL_STOP`, on any other critical fault 
 | **Communication watchdogs & startup check** | **Wall clock** (`50 ms / scan`, independent of `sim_accel_x`) | Plant HB loss (`3.0 s`), SCADA HB warning (`5.0 s`), startup settle (`2.0 s`), OOR sensor debounce (`0.3–0.5 s`) |
 | **Physical & meteorological timers** | **Simulated clock** (`50 ms × sim_accel_x`, `sim_accel_x ∈ [1, 120]`) | Wind entry (`3.0 s`), wind exit wait (`600 s`), motor overcurrent (`2.0 s`), row not moving (`5.0 s`), frozen anemometer (`600 s`), reversal pause (`1.0 s`) |
 
-With this separation the simulation can run faster without tripping the communication watchdogs. It does **not** make every acceleration valid: with Simulink, the moves at 5× do not reliably match those at 1×, and at 10× the motor hunts (`NT-04`). The 24-hour tests move the motor in real time, other Python tests at 5× or slower, and use higher speeds (20× to 120×) only while the row is stopped or a wait is running.
+With this separation the simulation can run faster without tripping the communication watchdogs. It does **not** make every acceleration valid by itself: the PLC keeps scanning while it waits for data, and each late message was multiplied by the speed.
+
+**Synchronised mode (`%MW40` = 1, simulation only).** The simulated clock advances once per new `plant_heartbeat`, by `50 ms × sim_accel_x`, and a scan without new data advances nothing. `%MW38` returns the last heartbeat processed, so the model knows when to read. The communication watchdog keeps counting real time and stops the motor after `3.0 s` as always. A real tracker leaves `%MW40` at 0. Simulink uses this mode (`NT-04`).
+
+ The 24-hour tests move the motor in real time, other Python tests at 5× or slower, and use higher speeds (20× to 120×) only while the row is stopped or a wait is running.
 
 ---
 

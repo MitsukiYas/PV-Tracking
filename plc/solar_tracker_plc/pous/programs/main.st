@@ -51,6 +51,10 @@ PROGRAM main
     plc_heartbeat         AT %MW35 : INT; (* Free-running 50 ms scan counter      *)
     plc_table_target_cdeg AT %MW36 : INT; (* Raw E1.4 lookup table target         *)
     plc_cfg_status        AT %MW37 : INT; (* 0=OK, 1..6 = setting out of range    *)
+    plc_plant_hb_echo     AT %MW38 : INT; (* Last plant_heartbeat processed       *)
+
+    (* --- Block 4: simulation only, written by the plant model. A real tracker leaves it at 0 --- *)
+    plant_sim_sync        AT %MW40 : INT; (* 1 = one time step per new plant_heartbeat *)
 
     (* --- Internal State & Working Variables --- *)
     first_scan          : BOOL := TRUE;
@@ -931,6 +935,12 @@ PROGRAM main
     eff_accel := INT_TO_DINT(plant_sim_accel_x);
   END_IF;
   dt_wall_ms := 50;
+  (* Synchronised simulation: the simulated time advances once per new message of the model, by 50 ms * accel.
+     A scan without new data advances nothing (filter, timers and ramp stay). The communication watchdog keeps
+     counting real time, and after its 3 s this mode has no effect. *)
+  IF (plant_sim_sync = 1) AND (plant_heartbeat = prev_plant_hb) AND (plant_hb_stale_ms < 3000) THEN
+    eff_accel := 0;
+  END_IF;
   dt_sim_ms  := dt_wall_ms * eff_accel;
 
   (* Validate configurable parameters (use safe defaults when register is 0) *)
@@ -1633,4 +1643,5 @@ PROGRAM main
   plc_mode_flags      := mode_flags_tmp;
   plc_heartbeat       := hb_counter;
   plc_cfg_status      := cfg_status;
+  plc_plant_hb_echo   := prev_plant_hb;
 END_PROGRAM
