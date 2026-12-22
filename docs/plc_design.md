@@ -83,6 +83,19 @@ The escape also stops after 40 s, on `MANUAL_STOP`, on any other critical fault 
 
 ## 2. Motor Control & Backlash Strategy (Task E3.3)
 
+### Why the row moves in steps and not continuously
+
+The target moves all the time, about `0.25°` per minute around midday. The row does not follow it continuously: it waits until the sun is about `1°` ahead, moves past the target and waits again. In the 24-hour runs each step is about `1.8°`, takes about 4 s and comes every 6.5 to 8.3 minutes around midday. The motor works about 7 minutes per day.
+
+* **Fewer starts.** Each start loads the motor and the gearbox. `REQ-04` allows 120 per day, and the first version, with shorter steps, made more than 300.
+* **The mechanism is not that fine.** The gearbox has `0.40°` of backlash and the inclinometer has noise. Corrections of that size would make the motor hunt.
+* **The motor has one useful speed.** It turns the row at `0.5°/s`, about 120 times faster than the sun. Following it without stopping would need a motor drive and a gearbox able to work at very low speed.
+* **Almost nothing is lost.** Between 09:00 and 15:00 the distance to the target costs `0.005%` of the direct light. The price is paid in the first hours, when a row slightly ahead of its target shades the next one a little ([details](../tests/normal_tests.md#shade-on-the-row-as-it-really-moves)).
+
+The size of the step comes from two limits: longer steps would exceed the tracking error of `REQ-02`, and shorter ones the starts of `REQ-04`. The values are explained below.
+
+### How it works
+
 * **Input Filtering:** Exponential moving average with `eff_accel`-scaled coefficient (`α = dt_sim / (150 ms + dt_sim)`, giving `α = 0.25` at `1×` and constant `τ = 150 ms` across accelerated SiL pacing) suppresses `0.05°` MEMS noise before computing `err = target - incl_filt`.
 * **Industrial Lead-Step Deadband (REQ-02 & REQ-04, upgraded in E5.2):**
   * **Start:** in `TRACKING` the motor starts at `1.05°` of error by default. The operator can set `1.03°` to `1.10°`. Below that the motor can pass 120 starts per day (`REQ-04`), and above it an inclinometer error of `0.3°` takes the row more than `1.5°` from the target (`REQ-02`). In the other states it starts at `0.80°`, so the night and wind positions stay within `±1.0°` (`REQ-06`, `REQ-07`).

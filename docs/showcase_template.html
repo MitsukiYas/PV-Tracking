@@ -164,6 +164,7 @@ footer{margin-top:clamp(70px,9vw,120px);background:var(--ground);border-top:1.6p
   <div>
     <h2>Never more than %MAX_ERR%° from its target</h2>
     <p>Five full days were run with the PLC in control. The error was %RMS%° RMS, with %STARTS% motor starts a day; the limits are 1.0° and 120. The first 3 minutes after sunrise, while the row leaves its night position, are not counted.</p>
+    <p>The row moves in steps of about 1.8°, one every 7 minutes or so around midday, and not continuously. It is a decision: fewer starts mean less wear, and the steps cost 0.005% of the direct light at those hours. <a href="https://github.com/MitsukiYas/PV-Tracking/blob/main/docs/plc_design.md#why-the-row-moves-in-steps-and-not-continuously">Why it moves in steps</a></p>
     <p>With an inclinometer that is wrong by 0.3°, the most the requirement allows, the largest error is %SENSOR_ERR%°. The limit is 1.5°, so there is almost no margin.</p>
     <p><a href="https://github.com/MitsukiYas/PV-Tracking/blob/main/tests/normal_tests.md">Test report</a></p>
   </div>
@@ -232,7 +233,9 @@ let day = 0, method = "flat", at = 68;
 const CASES = {     // angle of the row, shade, moments with direct sun, slope of the ground
   level: {angle: "flat", shade: "shLevel", lit: "lit0", slope: 0, note: "On flat ground the usual formula works: with a low sun it turns the rows back just enough for the light to pass over the next one."},
   flat: {angle: "flat", shade: "shFlat", lit: "lit", slope: 10, note: "The same angles on a 10° slope. The formula does not know about the slope, so each row covers part of the next one until the sun is higher."},
-  row: {angle: "row", shade: "shRow", lit: "lit", slope: 10, note: "The row as it moved in the tests with the controller, which uses the slope. It stops slightly ahead of its target, and that gives it a little shade."}};
+  row: {angle: "ours", shade: "shOurs", lit: "lit", slope: 10, note: "The angle that the controller follows, which uses the slope: the light passes just over each row. The motor follows it in small steps of about 1.8°, and in the test of this day that gave the row a little shade for MIN minutes."}};
+const between = a => { const i = Math.min(Math.floor(at), a.length - 2); return a[i] + (a[i + 1] - a[i]) * (at - i); };   // the data have a point every 2 minutes
+const tell = () => { $("note").textContent = CASES[method].note.replace("MIN", DATA.days[day].rowShade); };
 
 /* ---- the drawing: sized from its box, so nothing is cropped at any width or zoom ---- */
 let W, H, S, CX, CY, TAN = Math.tan(10 * RAD), HALF, PITCH, HUB, R, U, dial = "";
@@ -273,13 +276,13 @@ const blocked = (x, y, dx, dy, rows) => rows.some(r => {
   const ex = r.b[0] - r.a[0], ey = r.b[1] - r.a[1], det = ex * dy - ey * dx, wx = r.a[0] - x, wy = r.a[1] - y;
   return Math.abs(det) > 1e-6 && (ex * wy - ey * wx) / det > 0.5 && (dx * wy - dy * wx) / det >= 0 && (dx * wy - dy * wx) / det <= 1;
 });
-let shownAngle = null;                       // set only while the ground tilts from one case to another
+let shownAngle = null;                       // set while the ground tilts, and while the row catches up at sunrise and sunset
 function draw() {
-  const D = DATA.days[day], K = CASES[method], angle = shownAngle ?? D[K.angle][at], shade = D[K.shade][at], lit = D[K.lit][at];
+  const D = DATA.days[day], K = CASES[method], angle = shownAngle ?? between(D[K.angle]), shade = between(D[K.shade]), lit = D[K.lit][Math.round(at)], el = between(D.el), sun = between(D.sun);
   const c = Math.cos(angle * RAD), s = Math.sin(angle * RAD), rows = [], far = Math.ceil(W / 2 / PITCH) + 2;
   for (let k = -far; k <= far; k++) { const x = CX + k * PITCH, y = CY + k * PITCH * TAN; rows.push({k, x, y, a: [x - HALF * c, y - HALF * s], b: [x + HALF * c, y + HALF * s]}); }
   let out = "";
-  const up = D.el[at] > 0, sx = Math.sin(D.sun[at] * RAD), sy = -Math.cos(D.sun[at] * RAD);   // towards the sun
+  const up = el > 0, sx = Math.sin(sun * RAD), sy = -Math.cos(sun * RAD);   // towards the sun
   if (up) {
     out += `<g stroke="${C.ochre}" stroke-width="1.1" opacity="${lit ? .55 : .25}">`;
     const reach = W + H, gap = Math.max(17, 21 * U);
@@ -292,7 +295,7 @@ function draw() {
     }
     out += "</g>";
   }
-  if (D.el[at] > -4) {                        // the sun goes around the dial, always in its true direction and inside the picture
+  if (el > -4) {                        // the sun goes around the dial, always in its true direction and inside the picture
     const wide = Math.min(W * .44, 9 * S), high = 3.42 * S, d = 1 / Math.hypot(sx / wide, sy / high);
     out += `<circle cx="${CX + sx * d}" cy="${CY + sy * d}" r="${19 * U}" fill="${C.ochre}" stroke="#EDEFEA" stroke-width="${6 * U}"/>`;
   }
@@ -302,20 +305,20 @@ function draw() {
   for (const r of rows) {
     out += line(r.x, r.y, r.x, r.y + HUB, C.basalt, 4 * U) + line(...r.a, ...r.b, r.k ? C.side : C.indigo, 9 * U);
     if (up && lit) {                               // parts of the row that the light does not reach
-      let from = null; const N = 80, P = u => [r.a[0] + (r.b[0] - r.a[0]) * u, r.a[1] + (r.b[1] - r.a[1]) * u], others = rows.filter(q => q !== r && Math.abs(q.k - r.k) < 3);
+      let from = null; const N = 200, P = u => [r.a[0] + (r.b[0] - r.a[0]) * u, r.a[1] + (r.b[1] - r.a[1]) * u], others = rows.filter(q => q !== r && Math.abs(q.k - r.k) < 3);
       for (let i = 0; i <= N; i++) {
         const [x, y] = P(Math.min(i + .5, N - .5) / N), dark = i < N && blocked(x, y, sx, sy, others);
         if (dark && from === null) from = i;
-        if (!dark && from !== null) { if (i - from > 1) out += line(...P(from / N), ...P(i / N), C.basalt, 9 * U); from = null; }
+        if (!dark && from !== null) { if (i - from > 2) out += line(...P(from / N), ...P(i / N), C.basalt, 9 * U); from = null; }
       }
     }
     out += `<circle cx="${r.x}" cy="${r.y}" r="${6 * U}" fill="${C.paper}" stroke="${C.basalt}" stroke-width="${2 * U}"/>`;
   }
   $("hill").innerHTML = out;
-  $("rTime").textContent = clock(D.h[at]);
+  $("rTime").textContent = clock(between(D.h));
   $("rAngle").textContent = signed(angle) + "°";
   $("rShade").textContent = lit ? Math.round(100 * shade) + "%" : "no direct sun";
-  $("slider").value = at; $("slider").setAttribute("aria-valuetext", clock(D.h[at]));
+  $("slider").value = Math.round(at); $("slider").setAttribute("aria-valuetext", clock(between(D.h)));
   strip();
 }
 function strip() {                                   // the day under the slider: height = part of the row in shade
@@ -327,36 +330,45 @@ function strip() {                                   // the day under the slider
   $("hintMid").textContent = minutes ? `Shade on the row: ${minutes} minutes` : "No shade on the row";
 }
 DATA.days.forEach((d, i) => $("date").insertAdjacentHTML("beforeend", `<label><input type="radio" name="d" value="${i}" ${i ? "" : "checked"}><span>${d.name.replace("September", "Sept.").replace("December", "Dec.")}</span></label>`));
-$("date").onchange = e => { day = +e.target.value; draw(); };
+$("date").onchange = e => { day = +e.target.value; tell(); draw(); };
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 let tilt = null;
 $("method").onchange = e => {                 // the ground tilts from one case to the other
-  const value = K => DATA.days[day][K.angle][at], from = {slope: Math.atan(TAN) / RAD, angle: shownAngle ?? value(CASES[method])};
-  method = e.target.value; $("note").textContent = CASES[method].note;
+  const value = K => between(DATA.days[day][K.angle]), from = {slope: Math.atan(TAN) / RAD, angle: shownAngle ?? value(CASES[method])};
+  method = e.target.value; tell();
   cancelAnimationFrame(tilt);
   const start = performance.now(), step = now => {
     const p = still.matches ? 1 : Math.min(1, Math.max(0, now - start) / 450), k = p * p * (3 - 2 * p), to = CASES[method];
     TAN = Math.tan((from.slope + (to.slope - from.slope) * k) * RAD);
     shownAngle = p < 1 ? from.angle + (value(to) - from.angle) * k : null;
     draw();
-    if (p < 1) tilt = requestAnimationFrame(step);
+    tilt = p < 1 ? requestAnimationFrame(step) : null;
   };
   step(start);
 };
 $("slider").oninput = e => { stop(); at = +e.target.value; draw(); };
 const ICON = {play: '<svg viewBox="0 0 16 16"><path d="M3 1l12 7-12 7z"/></svg>', pause: '<svg viewBox="0 0 16 16"><path d="M2 1h4v14H2zM10 1h4v14h-4z"/></svg>'};
 let timer = null;
-function stop() { cancelAnimationFrame(timer); timer = null; $("play").innerHTML = ICON.play; $("play").setAttribute("aria-label", "Play the day"); }
+function stop() { cancelAnimationFrame(timer); timer = null; if (tilt === null) shownAngle = null; $("play").innerHTML = ICON.play; $("play").setAttribute("aria-label", "Play the day"); }
 $("play").onclick = () => {
   if (timer !== null) return stop();
   $("play").innerHTML = ICON.pause; $("play").setAttribute("aria-label", "Pause");
   if (at >= 400) at = 20;
-  let last = performance.now(), pos = at;
-  const step = now => { pos += (now - last) * .022; last = now; if (pos >= 420) { at = 420; draw(); return stop(); } if (Math.floor(pos) !== at) { at = Math.floor(pos); draw(); } timer = requestAnimationFrame(step); };
+  let last = performance.now();
+  const step = now => {
+    const ms = Math.min(100, Math.max(0, now - last)), before = shownAngle ?? between(DATA.days[day][CASES[method].angle]);
+    last = now; at = Math.min(420, at + ms * .022);
+    if (tilt === null) {                       // at sunrise and sunset the target jumps: turn the row towards it instead
+      const goal = between(DATA.days[day][CASES[method].angle]), most = ms * .16;
+      shownAngle = Math.abs(goal - before) > most ? before + Math.sign(goal - before) * most : null;
+      draw();
+    }
+    if (at >= 420) { stop(); return draw(); }
+    timer = requestAnimationFrame(step);
+  };
   timer = requestAnimationFrame(step);
 };
-$("note").textContent = CASES[method].note;
-stop(); layout(); draw();
+tell(); stop(); layout(); draw();
 new ResizeObserver(() => { layout(); draw(); }).observe($("hill"));   // also after a change of zoom
 
 /* ---- energy ---- */
