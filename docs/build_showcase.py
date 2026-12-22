@@ -26,7 +26,8 @@ DAYS = {"nt2_slope_mar20": ("20 March", "2026-03-20"), "nt3a_jun21": ("21 June",
 
 
 def day_data(run: str, name: str, date: str, series) -> dict:
-    """One day every 2 minutes: the sun, the row as recorded with the PLC, and the angle of the flat-ground formula."""
+    """One day every 2 minutes: the sun, the row as recorded with the PLC, and the angle of the usual formula.
+    shLevel is the shade that this formula gives on flat ground, and shFlat the one it gives on the slope."""
     site, hours = SiteConfig(), np.arange(5.0, 19.0 + 1e-9, 1 / 30)
     sp = get_pvlib_solar_position(pd.Timestamp(date, tz=site.timezone) + pd.to_timedelta(np.round(hours * 3600), unit="s"), site)
     zen, az, el = sp["apparent_zenith"].to_numpy(), sp["azimuth"].to_numpy(), sp["apparent_elevation"].to_numpy()
@@ -42,6 +43,7 @@ def day_data(run: str, name: str, date: str, series) -> dict:
     band = [[int(k), round(float(err[slot == k].min()), 2), round(float(err[slot == k].max()), 2)] for k in np.unique(slot)]
     return {"name": name, "h": [round(float(h), 3) for h in hours], "el": np.round(el, 1).tolist(), "sun": np.round(sun, 2).tolist(), "lit": lit.astype(int).tolist(),
             "row": np.round(row, 2).tolist(), "flat": np.round(flat, 2).tolist(),
+            "lit0": (el >= 2.0).astype(int).tolist(), "shLevel": np.round(np.where(el >= 2.0, compute_shaded_fraction(flat, zen, az, cross_axis_tilt=0.0), 0.0), 3).tolist(),
             "shRow": np.round(shade(row), 3).tolist(), "shFlat": np.round(shade(flat), 3).tolist(), "err": band}
 
 

@@ -10,7 +10,7 @@
 :root{
   --sillar:#EDEFEA; --paper:#F6F7F3; --basalt:#1B2230; --ash:#59616B; --hair:#C9CDC5; --ground:#DDE0D8;
   --indigo:#2F4FB5; --indigo-soft:#D5DCF0; --ochre:#C77700; --ochre-soft:#F0DFC2; --fault:#B3261E;
-  --gut:clamp(20px,5vw,72px);
+  --gut:clamp(20px,5vw,72px); --around:348px;
   color-scheme:light;
 }
 *{box-sizing:border-box}
@@ -31,10 +31,10 @@ a:hover{text-decoration-thickness:2px}
 
 /* ---- the hillside ---- */
 .lead{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:16px 56px;align-items:end;padding:14px var(--gut) 0}
-.lead h1{font-size:clamp(32px,3.9vw,54px);letter-spacing:-.012em}
+.lead h1{font-size:clamp(30px,min(3.9vw,6svh),54px);letter-spacing:-.012em}
 .lead p{font-size:18px}
 .scene{position:relative;margin-top:6px}
-.scene svg{display:block;width:100%;height:clamp(320px,37.5vw,540px)}
+.scene svg{display:block;width:100%;height:max(350px,calc(100svh - var(--around)))}   /* the drawing adapts to this box: see layout() */
 .read{position:absolute;left:var(--gut);bottom:22px;display:flex;gap:30px;align-items:flex-end}
 .read div{line-height:1.1}
 .read span{display:block;font-size:15px;color:var(--ash);margin-bottom:4px}
@@ -50,7 +50,7 @@ a:hover{text-decoration-thickness:2px}
 .seg input:focus-visible+span{outline:3px solid #8FA7F2;outline-offset:2px}
 .seg label:hover span{border-color:#fff}
 .time{display:grid;grid-template-columns:auto 1fr;gap:16px;align-items:center;min-width:0}
-.sum{grid-column:2;font-size:14px;color:#B9C0CB;margin:-10px 8px 0}
+.sum{grid-column:2;white-space:nowrap;font-size:14px;color:#B9C0CB;margin:-10px 8px 0}
 .play{width:46px;height:46px;border-radius:50%;border:1px solid #fff;background:none;color:#fff;cursor:pointer;display:grid;place-items:center}
 .play:hover{background:#fff;color:var(--basalt)}
 .play svg{width:16px;height:16px;fill:currentColor}
@@ -86,7 +86,8 @@ th.n,td.n{text-align:right;white-space:nowrap;padding-right:0;padding-left:16px}
 .limits{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:30px 48px;margin-top:36px}
 .limits h3{padding-top:14px;border-top:1.5px solid var(--basalt);margin-bottom:8px}
 footer{margin-top:clamp(70px,9vw,120px);background:var(--ground);border-top:1.6px solid var(--basalt);padding:34px var(--gut) 46px;display:flex;flex-wrap:wrap;gap:12px 40px;justify-content:space-between}
-@media (max-width:1240px){
+@media (max-width:1500px){
+  :root{--around:440px}
   .panel{grid-template-columns:auto auto;justify-content:space-between}
   .time{grid-column:1/-1;order:3}
 }
@@ -123,7 +124,7 @@ footer{margin-top:clamp(70px,9vw,120px);background:var(--ground);border-top:1.6p
 </div>
 
 <div class="scene">
-  <svg id="hill" viewBox="0 0 1200 520" preserveAspectRatio="xMidYMax slice" role="img" aria-label="Section across the hillside with three rows of panels, the sun and its light"></svg>
+  <svg id="hill" role="img" aria-label="Section across the rows of panels, with the ground, the sun and its light"></svg>
   <div class="read">
     <div><span>Local time</span><strong class="big" id="rTime"></strong></div>
     <div><span>Row</span><strong id="rAngle"></strong></div>
@@ -131,9 +132,10 @@ footer{margin-top:clamp(70px,9vw,120px);background:var(--ground);border-top:1.6p
   </div>
 </div>
 <div class="panel">
-  <fieldset class="seg" id="method"><legend>Formula</legend>
-    <label><input type="radio" name="m" value="flat" checked><span>Flat ground</span></label>
-    <label><input type="radio" name="m" value="row"><span>Slope-aware</span></label>
+  <fieldset class="seg" id="method"><legend>Ground and formula</legend>
+    <label><input type="radio" name="m" value="level"><span>Flat ground</span></label>
+    <label><input type="radio" name="m" value="flat" checked><span>Hillside, usual formula</span></label>
+    <label><input type="radio" name="m" value="row"><span>Hillside, this project</span></label>
   </fieldset>
   <div class="time">
     <button class="play" id="play" aria-label="Play the day"></button>
@@ -146,7 +148,7 @@ footer{margin-top:clamp(70px,9vw,120px);background:var(--ground);border-top:1.6p
   </div>
   <fieldset class="seg" id="date"><legend>Day</legend></fieldset>
 </div>
-<section style="padding-top:22px"><p class="ash" style="font-size:15px;max-width:100ch">Rows at real proportions, 2.28 m wide and 5.70 m apart on a 10° slope. “Slope-aware” is the row as it moved in the tests with the controller; it stops slightly ahead of its target, which gives it a little shade. “Flat ground” is the calculated angle.</p></section>
+<section style="padding-top:22px"><p id="note" style="max-width:100ch"></p><p class="ash" style="font-size:15px;max-width:100ch;margin-top:8px">Rows at real proportions: 2.28 m wide and 5.70 m apart.</p></section>
 
 <section id="energy"><div class="split">
   <div>
@@ -227,27 +229,36 @@ const C = {basalt:"#1B2230", ash:"#59616B", ground:"#DDE0D8", indigo:"#2F4FB5", 
 const signed = (v, d = 0) => (v < -0.5 * 10 ** -d ? "−" : "") + Math.abs(v).toFixed(d);
 const clock = h => { const m = Math.round(h * 60); return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"); };
 let day = 0, method = "flat", at = 68;
+const CASES = {     // angle of the row, shade, moments with direct sun, slope of the ground
+  level: {angle: "flat", shade: "shLevel", lit: "lit0", slope: 0, note: "On flat ground the usual formula works: with a low sun it turns the rows back just enough for the light to pass over the next one."},
+  flat: {angle: "flat", shade: "shFlat", lit: "lit", slope: 10, note: "The same angles on a 10° slope. The formula does not know about the slope, so each row covers part of the next one until the sun is higher."},
+  row: {angle: "row", shade: "shRow", lit: "lit", slope: 10, note: "The row as it moved in the tests with the controller, which uses the slope. It stops slightly ahead of its target, and that gives it a little shade."}};
 
-/* ---- hillside: every ray stops at the first thing it meets ---- */
-const S = 62, CX = 600, CY = 300, TAN = Math.tan(10 * RAD), HALF = 1.14 * S, PITCH = 5.70 * S, HUB = 1.5 * S, R = 172;
+/* ---- the drawing: sized from its box, so nothing is cropped at any width or zoom ---- */
+let W, H, S, CX, CY, TAN = Math.tan(10 * RAD), HALF, PITCH, HUB, R, U, dial = "";
 const groundY = x => CY + HUB + (x - CX) * TAN;
 const line = (x1, y1, x2, y2, c, w, extra = "") => `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${c}" stroke-width="${w}" ${extra}/>`;
-const base = (() => {
-  let s = `<polygon points="-400,${groundY(-400)} 1600,${groundY(1600)} 1600,1200 -400,1200" fill="${C.ground}"/>`;
-  for (let x = -390; x < 1600; x += 13) s += line(x, groundY(x), x - 11, groundY(x) + 13, "#9BA19F", 1);
-  return s + line(-400, groundY(-400), 1600, groundY(1600), C.basalt, 1.8);
-})();
-const dial = (() => {
+function layout() {
+  W = $("hill").clientWidth; H = $("hill").clientHeight;
+  $("hill").setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const under = Math.max(124, W / 2 * Math.tan(10 * RAD) + 18);       // ground below the middle row: the slope stays in view up to the right edge
+  S = Math.min((H - under - 14) / 5.35, W / 7.4);                      // pixels per metre. 5.35 m = post, and the sun at noon over the dial
+  U = Math.max(.72, S / 62); HALF = 1.14 * S; PITCH = 5.70 * S; HUB = 1.5 * S; R = 2.62 * S;
+  CX = W / 2; CY = H - under - HUB;
   const p = (a, r) => [CX + r * Math.sin(a * RAD), CY - r * Math.cos(a * RAD)], [a, b] = [p(-60, R), p(60, R)];
-  let s = `<path d="M${a} A${R} ${R} 0 0 1 ${b}" fill="none" stroke="${C.ash}"/>`;
+  dial = `<path d="M${a} A${R} ${R} 0 0 1 ${b}" fill="none" stroke="${C.ash}"/>`;
   for (let d = -60; d <= 60; d += 10) {
-    s += line(...p(d, R), ...p(d, R + (d % 30 ? 6 : 12)), C.ash, 1);
-    if (d % 30 === 0) { const [x, y] = p(d, R + 27); s += `<text x="${x}" y="${y + 5}" text-anchor="middle" font-size="15" fill="${C.ash}">${Math.abs(d)}°</text>`; }
+    dial += line(...p(d, R), ...p(d, R - (d % 30 ? 5 : 10) * U), C.ash, 1);
+    if (d % 30 === 0) { const [x, y] = p(d, R - 24 * U); dial += `<text x="${x}" y="${y + 5}" text-anchor="middle" font-size="${Math.max(12, 14 * U).toFixed(1)}" fill="${C.ash}">${Math.abs(d)}°</text>`; }
   }
-  return s;
-})();
+}
+function base() {
+  let s = `<polygon points="0,${groundY(0)} ${W},${groundY(W)} ${W},${H + 400} 0,${H + 400}" fill="${C.ground}"/>`;
+  for (let x = 6; x < W + 12; x += 13 * U) s += line(x, groundY(x), x - 11 * U, groundY(x) + 13 * U, "#9BA19F", 1);
+  return s + line(0, groundY(0), W, groundY(W), C.basalt, 1.8);
+}
 function hit(x, y, dx, dy, rows) {            // distance along the ray to the first row or to the ground
-  let t = 5000;
+  let t = 1e6;
   const g = (groundY(x) - y) / (dy - dx * TAN);
   if (g > 0) t = g;
   for (const r of rows) {
@@ -258,57 +269,80 @@ function hit(x, y, dx, dy, rows) {            // distance along the ray to the f
   }
   return t;
 }
+const blocked = (x, y, dx, dy, rows) => rows.some(r => {
+  const ex = r.b[0] - r.a[0], ey = r.b[1] - r.a[1], det = ex * dy - ey * dx, wx = r.a[0] - x, wy = r.a[1] - y;
+  return Math.abs(det) > 1e-6 && (ex * wy - ey * wx) / det > 0.5 && (dx * wy - dy * wx) / det >= 0 && (dx * wy - dy * wx) / det <= 1;
+});
+let shownAngle = null;                       // set only while the ground tilts from one case to another
 function draw() {
-  const D = DATA.days[day], angle = D[method === "flat" ? "flat" : "row"][at], shade = D[method === "flat" ? "shFlat" : "shRow"][at];
-  const c = Math.cos(angle * RAD), s = Math.sin(angle * RAD), rows = [];
-  for (let k = -3; k <= 3; k++) { const x = CX + k * PITCH, y = CY + k * PITCH * TAN; rows.push({k, x, y, a: [x - HALF * c, y - HALF * s], b: [x + HALF * c, y + HALF * s]}); }
+  const D = DATA.days[day], K = CASES[method], angle = shownAngle ?? D[K.angle][at], shade = D[K.shade][at], lit = D[K.lit][at];
+  const c = Math.cos(angle * RAD), s = Math.sin(angle * RAD), rows = [], far = Math.ceil(W / 2 / PITCH) + 2;
+  for (let k = -far; k <= far; k++) { const x = CX + k * PITCH, y = CY + k * PITCH * TAN; rows.push({k, x, y, a: [x - HALF * c, y - HALF * s], b: [x + HALF * c, y + HALF * s]}); }
   let out = "";
   const up = D.el[at] > 0, sx = Math.sin(D.sun[at] * RAD), sy = -Math.cos(D.sun[at] * RAD);   // towards the sun
   if (up) {
-    out += `<g stroke="${C.ochre}" stroke-width="1.1" opacity="${D.lit[at] ? .62 : .3}">`;
-    for (let o = -1100; o <= 1100; o += 21) {     // parallel rays, across the direction of the light
-      const x = CX - sy * o + sx * 1500, y = CY + sx * o + sy * 1500;
+    out += `<g stroke="${C.ochre}" stroke-width="1.1" opacity="${lit ? .55 : .25}">`;
+    const reach = W + H, gap = Math.max(17, 21 * U);
+    for (let o = -Math.ceil(reach / gap) * gap; o <= reach; o += gap) {     // parallel rays, across the direction of the light
+      const x = CX - sy * o + sx * reach, y = CY + sx * o + sy * reach;
       if (y > groundY(x)) continue;
       const t = hit(x, y, -sx, -sy, rows);
+      if (t > 9e5) continue;
       out += `<path d="M${x.toFixed(1)} ${y.toFixed(1)}L${(x - sx * t).toFixed(1)} ${(y - sy * t).toFixed(1)}"/>`;
     }
     out += "</g>";
-    const d = Math.min(480, Math.abs(sx) > .01 ? 520 / Math.abs(sx) : 480, 262 / Math.max(.05, -sy));
-    out += `<circle cx="${CX + sx * d}" cy="${CY + sy * d}" r="21" fill="${C.ochre}" stroke="#EDEFEA" stroke-width="6"/>`;
   }
-  out += base + dial;
-  out += line(CX, CY, CX + (R - 14) * s, CY - (R - 14) * c, C.indigo, 1.4);
-  out += `<path d="M0 ${1 - R} l-7 13 h14z" fill="${C.indigo}" transform="translate(${CX} ${CY}) rotate(${angle})"/>`;
+  if (D.el[at] > -4) {                        // the sun goes around the dial, always in its true direction and inside the picture
+    const wide = Math.min(W * .44, 9 * S), high = 3.42 * S, d = 1 / Math.hypot(sx / wide, sy / high);
+    out += `<circle cx="${CX + sx * d}" cy="${CY + sy * d}" r="${19 * U}" fill="${C.ochre}" stroke="#EDEFEA" stroke-width="${6 * U}"/>`;
+  }
+  out += base() + dial;
+  out += line(CX, CY, CX + (R - 13 * U) * s, CY - (R - 13 * U) * c, C.indigo, 1.4);
+  out += `<path d="M0 ${1 - R} l${-7 * U} ${13 * U} h${14 * U}z" fill="${C.indigo}" transform="translate(${CX} ${CY}) rotate(${angle})"/>`;
   for (const r of rows) {
-    out += line(r.x, r.y, r.x, r.y + HUB, C.basalt, 4) + line(...r.a, ...r.b, r.k ? C.side : C.indigo, 9);
-    if (up && D.lit[at]) {                         // parts of the row that the light does not reach
-      let from = null; const N = 80, P = u => [r.a[0] + (r.b[0] - r.a[0]) * u, r.a[1] + (r.b[1] - r.a[1]) * u];
+    out += line(r.x, r.y, r.x, r.y + HUB, C.basalt, 4 * U) + line(...r.a, ...r.b, r.k ? C.side : C.indigo, 9 * U);
+    if (up && lit) {                               // parts of the row that the light does not reach
+      let from = null; const N = 80, P = u => [r.a[0] + (r.b[0] - r.a[0]) * u, r.a[1] + (r.b[1] - r.a[1]) * u], others = rows.filter(q => q !== r && Math.abs(q.k - r.k) < 3);
       for (let i = 0; i <= N; i++) {
-        const [x, y] = P(Math.min(i + .5, N - .5) / N), dark = i < N && hit(x, y, sx, sy, rows.filter(q => q !== r)) < 4999;
+        const [x, y] = P(Math.min(i + .5, N - .5) / N), dark = i < N && blocked(x, y, sx, sy, others);
         if (dark && from === null) from = i;
-        if (!dark && from !== null) { if (i - from > 1) out += line(...P(from / N), ...P(i / N), C.basalt, 9); from = null; }
+        if (!dark && from !== null) { if (i - from > 1) out += line(...P(from / N), ...P(i / N), C.basalt, 9 * U); from = null; }
       }
     }
-    out += `<circle cx="${r.x}" cy="${r.y}" r="6" fill="${C.paper}" stroke="${C.basalt}" stroke-width="2"/>`;
+    out += `<circle cx="${r.x}" cy="${r.y}" r="${6 * U}" fill="${C.paper}" stroke="${C.basalt}" stroke-width="${2 * U}"/>`;
   }
   $("hill").innerHTML = out;
   $("rTime").textContent = clock(D.h[at]);
   $("rAngle").textContent = signed(angle) + "°";
-  $("rShade").textContent = D.lit[at] ? Math.round(100 * shade) + "%" : "no direct sun";
+  $("rShade").textContent = lit ? Math.round(100 * shade) + "%" : "no direct sun";
   $("slider").value = at; $("slider").setAttribute("aria-valuetext", clock(D.h[at]));
   strip();
 }
 function strip() {                                   // the day under the slider: height = part of the row in shade
-  const D = DATA.days[day], sh = D[method === "flat" ? "shFlat" : "shRow"], n = sh.length - 1;
+  const D = DATA.days[day], sh = D[CASES[method].shade], n = sh.length - 1, minutes = 2 * sh.filter(v => v > .005).length;
   const first = D.el.findIndex(e => e >= 2), last = n - [...D.el].reverse().findIndex(e => e >= 2);
   const area = sh.map((v, i) => `L${i} ${(38 - 34 * v).toFixed(1)}`).join("");
   $("strip").innerHTML = `<rect x="0" y="37" width="${n}" height="2" fill="#5B6474"/><rect x="${first}" y="37" width="${last - first}" height="2" fill="#F2B347"/>
     <path d="M0 38${area}L${n} 38Z" fill="#8FA7F2"/><rect x="${at - .9}" y="0" width="1.8" height="42" fill="#fff"/>`;
-  $("hintMid").textContent = `The raised part is the shade on the row: ${2 * sh.filter(v => v > .005).length} minutes in this day`;
+  $("hintMid").textContent = minutes ? `Shade on the row: ${minutes} minutes` : "No shade on the row";
 }
 DATA.days.forEach((d, i) => $("date").insertAdjacentHTML("beforeend", `<label><input type="radio" name="d" value="${i}" ${i ? "" : "checked"}><span>${d.name.replace("September", "Sept.").replace("December", "Dec.")}</span></label>`));
 $("date").onchange = e => { day = +e.target.value; draw(); };
-$("method").onchange = e => { method = e.target.value; draw(); };
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+let tilt = null;
+$("method").onchange = e => {                 // the ground tilts from one case to the other
+  const value = K => DATA.days[day][K.angle][at], from = {slope: Math.atan(TAN) / RAD, angle: shownAngle ?? value(CASES[method])};
+  method = e.target.value; $("note").textContent = CASES[method].note;
+  cancelAnimationFrame(tilt);
+  const start = performance.now(), step = now => {
+    const p = still.matches ? 1 : Math.min(1, Math.max(0, now - start) / 450), k = p * p * (3 - 2 * p), to = CASES[method];
+    TAN = Math.tan((from.slope + (to.slope - from.slope) * k) * RAD);
+    shownAngle = p < 1 ? from.angle + (value(to) - from.angle) * k : null;
+    draw();
+    if (p < 1) tilt = requestAnimationFrame(step);
+  };
+  step(start);
+};
 $("slider").oninput = e => { stop(); at = +e.target.value; draw(); };
 const ICON = {play: '<svg viewBox="0 0 16 16"><path d="M3 1l12 7-12 7z"/></svg>', pause: '<svg viewBox="0 0 16 16"><path d="M2 1h4v14H2zM10 1h4v14h-4z"/></svg>'};
 let timer = null;
@@ -321,7 +355,9 @@ $("play").onclick = () => {
   const step = now => { pos += (now - last) * .022; last = now; if (pos >= 420) { at = 420; draw(); return stop(); } if (Math.floor(pos) !== at) { at = Math.floor(pos); draw(); } timer = requestAnimationFrame(step); };
   timer = requestAnimationFrame(step);
 };
-stop(); draw();
+$("note").textContent = CASES[method].note;
+stop(); layout(); draw();
+new ResizeObserver(() => { layout(); draw(); }).observe($("hill"));   // also after a change of zoom
 
 /* ---- energy ---- */
 const top0 = Math.max(...DATA.energy.map(e => e[1])), ref = DATA.energy[0][1];

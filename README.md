@@ -6,7 +6,7 @@ Control system for a single-axis solar tracker on sloped ground: the sun-trackin
 
 ![The usual formula shades the rows on a hillside; the slope-aware one does not](tracking/figures/e1_4_sloped_ground_comparison.png)
 
-**[Results page](docs/index.html)**, with an interactive section of the hillside: download the repository and open it in a browser, because GitHub shows only its code.
+**[Results page](https://mitsukiyas.github.io/PV-Tracking/)**, with an interactive section of the hillside.
 
 ![SCADA overview during a simulated day](docs/evidence/e4_fuxa_overview_screen.png)
 
