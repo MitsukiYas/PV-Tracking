@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PV-Tracking: solar tracking on a hillside</title>
+<meta name="description" content="Control system for a single-axis solar tracker on sloped ground: PLC, SCADA and simulated tracker.">
+<!-- Made by docs/build_showcase.py from docs/showcase_template.html. Edit the template, not index.html -->
+<style>
+:root{
+  --sillar:#EDEFEA; --paper:#F6F7F3; --basalt:#1B2230; --ash:#59616B; --hair:#C9CDC5; --ground:#DDE0D8;
+  --indigo:#2F4FB5; --indigo-soft:#D5DCF0; --ochre:#C77700; --ochre-soft:#F0DFC2; --fault:#B3261E;
+  --gut:clamp(20px,5vw,72px);
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--sillar);color:var(--basalt);font:400 17px/1.55 Bahnschrift,"DIN Alternate","Barlow","Segoe UI",system-ui,sans-serif}
+h1,h2,h3{font-weight:400;line-height:1.12;margin:0;text-wrap:balance}
+h2{font-size:clamp(28px,3.4vw,42px)}
+h3{font-size:20px}
+p{margin:0;max-width:62ch;text-wrap:pretty}
+a{color:var(--indigo);text-underline-offset:3px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:3px solid var(--indigo);outline-offset:3px}
+.ash{color:var(--ash)}
+.top{display:flex;flex-wrap:wrap;gap:8px 28px;align-items:baseline;padding:18px var(--gut)}
+.top b{font-weight:400;font-size:19px;margin-right:auto}
+.top a{color:var(--basalt);text-decoration:none;padding:4px 0}
+.top a:hover{text-decoration:underline}
+
+/* ---- the hillside ---- */
+.lead{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:16px 56px;align-items:end;padding:14px var(--gut) 0}
+.lead h1{font-size:clamp(32px,3.9vw,54px);letter-spacing:-.012em}
+.lead p{font-size:18px}
+.scene{position:relative;margin-top:6px}
+.scene svg{display:block;width:100%;height:clamp(320px,37.5vw,540px)}
+.read{position:absolute;left:var(--gut);bottom:22px;display:flex;gap:30px;align-items:flex-end}
+.read div{line-height:1.1}
+.read span{display:block;font-size:15px;color:var(--ash);margin-bottom:4px}
+.read strong{font-weight:400;font-size:clamp(24px,2.6vw,34px);white-space:nowrap}
+.read .big{font-size:clamp(40px,5vw,68px)}
+.panel{background:var(--basalt);color:#fff;padding:20px var(--gut) 24px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:16px 36px;align-items:center}
+.seg{border:0;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+.seg legend{font-size:14px;color:#B9C0CB;padding:0;margin-bottom:6px}
+.seg label{position:relative;cursor:pointer}
+.seg input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.seg span{display:block;padding:9px 14px;border:1px solid #5B6474;border-radius:3px;white-space:nowrap}
+.seg input:checked+span{background:#fff;color:var(--basalt);border-color:#fff}
+.seg input:focus-visible+span{outline:3px solid #8FA7F2;outline-offset:2px}
+.seg label:hover span{border-color:#fff}
+.time{display:grid;grid-template-columns:auto 1fr;gap:16px;align-items:center;min-width:0}
+.sum{grid-column:2;font-size:14px;color:#B9C0CB;margin:-10px 8px 0}
+.play{width:46px;height:46px;border-radius:50%;border:1px solid #fff;background:none;color:#fff;cursor:pointer;display:grid;place-items:center}
+.play:hover{background:#fff;color:var(--basalt)}
+.play svg{width:16px;height:16px;fill:currentColor}
+.track{position:relative;height:58px}
+.track svg{position:absolute;inset:0 8px 16px;width:calc(100% - 16px);height:42px;overflow:visible}
+.track input{position:absolute;inset:0;width:100%;height:42px;margin:0;opacity:0;cursor:ew-resize}
+.track input:focus-visible~.hint{outline:3px solid #8FA7F2;outline-offset:4px}
+.hint{position:absolute;left:8px;right:8px;bottom:-4px;display:flex;justify-content:space-between;font-size:13px;color:#B9C0CB}
+
+/* ---- sections ---- */
+section{padding:clamp(60px,8vw,112px) var(--gut) 0}
+.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:32px 64px;align-items:start}
+.split>div>h2+p{margin-top:18px}
+.split p+p{margin-top:14px}
+.bars{display:grid;gap:20px}
+.bars .name{display:flex;justify-content:space-between;gap:16px;margin-bottom:6px}
+.bars .bar{height:22px;border-radius:0 3px 3px 0}
+.grey{background:#8C939B}.sun{background:var(--ochre)}.row{background:var(--indigo)}
+.chart{position:relative}
+.chart svg{display:block;width:100%;height:auto;touch-action:pan-y}
+.tip{position:absolute;top:0;pointer-events:none;background:var(--basalt);color:#fff;padding:6px 10px;border-radius:3px;font-size:14px;white-space:nowrap;transform:translateX(-50%);display:none}
+.tabs{display:flex;flex-wrap:wrap;gap:4px 22px;margin-bottom:14px}
+.tabs button{font:inherit;background:none;border:0;border-bottom:2px solid transparent;padding:6px 0;color:var(--ash);cursor:pointer}
+.tabs button:hover{color:var(--basalt)}
+.tabs button[aria-pressed=true]{color:var(--basalt);border-color:var(--indigo)}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th{font-weight:400;color:var(--ash);text-align:left;font-size:15px;padding:0 16px 8px 0;border-bottom:1.5px solid var(--basalt);vertical-align:bottom}
+td{padding:13px 16px 13px 0;border-bottom:1px solid var(--hair);vertical-align:top}
+th.n,td.n{text-align:right;white-space:nowrap;padding-right:0;padding-left:16px}
+.scroll{overflow-x:auto}
+.shots{margin-top:34px}
+.shots img{display:block;width:100%;height:auto;border:1px solid var(--hair)}
+.limits{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:30px 48px;margin-top:36px}
+.limits h3{padding-top:14px;border-top:1.5px solid var(--basalt);margin-bottom:8px}
+footer{margin-top:clamp(70px,9vw,120px);background:var(--ground);border-top:1.6px solid var(--basalt);padding:34px var(--gut) 46px;display:flex;flex-wrap:wrap;gap:12px 40px;justify-content:space-between}
+@media (max-width:1240px){
+  .panel{grid-template-columns:auto auto;justify-content:space-between}
+  .time{grid-column:1/-1;order:3}
+}
+@media (max-width:900px){
+  .lead,.split{grid-template-columns:minmax(0,1fr)}
+  .panel{grid-template-columns:minmax(0,1fr)}
+  .read{gap:18px;bottom:12px}
+}
+@media (max-width:640px){
+  #faults thead{display:none}
+  #faults tr{display:grid;grid-template-columns:1fr 1fr;padding:14px 0;border-bottom:1px solid var(--hair)}
+  #faults tr:first-child{border-top:1.5px solid var(--basalt)}
+  #faults td{border:0;padding:0;grid-column:1/-1}
+  #faults td:nth-child(2){color:var(--ash);margin-bottom:6px}
+  #faults td.n{grid-column:auto;text-align:left}
+  #faults td:nth-child(3)::before{content:"Measured "}
+  #faults td:nth-child(4)::before{content:"Allowed "}
+  #faults td.n::before{color:var(--ash)}
+}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header class="top">
+  <b>PV-Tracking</b>
+  <a href="#energy">Energy</a><a href="#control">Control</a><a href="#faults">Faults</a><a href="#operator">SCADA</a><a href="#limits">Limits</a>
+  <a href="https://github.com/MitsukiYas/PV-Tracking">Code on GitHub</a>
+</header>
+
+<main>
+<div class="lead">
+  <h1>On a hillside, solar rows can shade each other every morning</h1>
+  <p>The usual formula for solar trackers assumes flat ground. This project uses the slope, and runs on an industrial controller that also protects the row from wind and faults. Everything here is simulated.</p>
+</div>
+
+<div class="scene">
+  <svg id="hill" viewBox="0 0 1200 520" preserveAspectRatio="xMidYMax slice" role="img" aria-label="Section across the hillside with three rows of panels, the sun and its light"></svg>
+  <div class="read">
+    <div><span>Local time</span><strong class="big" id="rTime"></strong></div>
+    <div><span>Row</span><strong id="rAngle"></strong></div>
+    <div><span>In shade</span><strong id="rShade"></strong></div>
+  </div>
+</div>
+<div class="panel">
+  <fieldset class="seg" id="method"><legend>Formula</legend>
+    <label><input type="radio" name="m" value="flat" checked><span>Flat ground</span></label>
+    <label><input type="radio" name="m" value="row"><span>Slope-aware</span></label>
+  </fieldset>
+  <div class="time">
+    <button class="play" id="play" aria-label="Play the day"></button>
+    <div class="track">
+      <svg id="strip" viewBox="0 0 420 42" preserveAspectRatio="none" aria-hidden="true"></svg>
+      <input type="range" id="slider" min="0" max="420" step="1" aria-label="Time of day">
+      <div class="hint"><span>05:00</span><span>19:00</span></div>
+    </div>
+    <div class="sum" id="hintMid"></div>
+  </div>
+  <fieldset class="seg" id="date"><legend>Day</legend></fieldset>
+</div>
+<section style="padding-top:22px"><p class="ash" style="font-size:15px;max-width:100ch">Rows at real proportions, 2.28 m wide and 5.70 m apart on a 10° slope. “Slope-aware” is the row as it moved in the tests with the controller; it stops slightly ahead of its target, which gives it a little shade. “Flat ground” is the calculated angle.</p></section>
+
+<section id="energy"><div class="split">
+  <div>
+    <h2>%NET_GAIN%% more energy than a fixed structure</h2>
+    <p>That is the balance of a year with the climate of Arequipa, after the motor and the controller take their share. With another way of estimating the direct light it is %ERBS_GAIN%%.</p>
+    <p>The flat-ground formula would leave the rows in partial shade for %FLAT_HOURS% hours a year. Using the slope is worth %FLAT_GAIN%% more energy, or between %SENS_LO%% and %SENS_HI%%, depending on how the module loses power with shade.</p>
+    <p><a href="https://github.com/MitsukiYas/PV-Tracking/blob/main/docs/real_plant_comparison.md">How it was calculated</a></p>
+  </div>
+  <div><p class="ash" style="margin-bottom:16px">Energy in a year, kWh per kWp installed</p><div class="bars" id="bars"></div></div>
+</div></section>
+
+<section id="control"><div class="split">
+  <div>
+    <h2>Never more than %MAX_ERR%° from its target</h2>
+    <p>Five full days were run with the PLC in control. The error was %RMS%° RMS, with %STARTS% motor starts a day; the limits are 1.0° and 120. The first 3 minutes after sunrise, while the row leaves its night position, are not counted.</p>
+    <p>With an inclinometer that is wrong by 0.3°, the most the requirement allows, the largest error is %SENSOR_ERR%°. The limit is 1.5°, so there is almost no margin.</p>
+    <p><a href="https://github.com/MitsukiYas/PV-Tracking/blob/main/tests/normal_tests.md">Test report</a></p>
+  </div>
+  <div>
+    <p class="ash">Distance from the row to its target, with the largest one of each day</p>
+    <div class="tabs" id="errTabs"></div>
+    <div class="chart" id="err"><svg viewBox="0 0 760 270" role="img" aria-label="Distance from the row to its target along the day"></svg><div class="tip"></div></div>
+    <div class="scroll" style="margin-top:34px"><table>
+      <thead><tr><th>The same day, 20 March, in two models</th><th class="n">Largest error</th><th class="n">Motor starts</th></tr></thead>
+      <tbody><tr><td>Python</td><td class="n">%PY_ERR%°</td><td class="n">%PY_STARTS%</td></tr>
+      <tr><td>Simulink, %SL_MIN% minutes for the 24 hours</td><td class="n">%SL_ERR%°</td><td class="n">%SL_STARTS%</td></tr></tbody></table></div>
+  </div>
+</div></section>
+
+<section id="faults"><div class="split">
+  <div>
+    <h2>%FAULTS% fault tests passed</h2>
+    <p>All the protections are in the PLC. When the SCADA was stopped on purpose, the PLC kept tracking and still put the row at rest when the wind came.</p>
+    <p>The SCADA recorded %ALARMS% alarms in the run, of all ten types.</p>
+    <p><a href="https://github.com/MitsukiYas/PV-Tracking/blob/main/tests/fault_tests.md">What each test does</a></p>
+  </div>
+  <div class="scroll"><table>
+    <thead><tr><th>What goes wrong</th><th>What the PLC does</th><th class="n">Measured</th><th class="n">Allowed</th></tr></thead>
+    <tbody>
+      <tr><td>Wind of 19 m/s with the row at 55°</td><td>Moves it to 0°</td><td class="n">%FT01% s</td><td class="n">130 s</td></tr>
+      <tr><td>The motor is blocked</td><td>Stops with a fault</td><td class="n">%FT02% s</td><td class="n">2.5 s</td></tr>
+      <tr><td>The row does not move, or its sensor is frozen</td><td>Stops with a fault</td><td class="n">%FT03% s</td><td class="n">5.5 s</td></tr>
+      <tr><td>A limit switch is pressed</td><td>Cuts the motor</td><td class="n">%FT04% ms</td><td class="n">200 ms</td></tr>
+      <tr><td>The tracker stops communicating</td><td>Stops with a fault</td><td class="n">%FT05A% s</td><td class="n">3.5 s</td></tr>
+      <tr><td>The SCADA is stopped, then wind</td><td>Goes from %FT05C%° to rest by itself</td><td class="n">%FT05B% s</td><td class="n">must finish</td></tr>
+      <tr><td>The operator orders +70°</td><td>Rejects it, says why</td><td class="n">rejected</td><td class="n">55°</td></tr>
+      <tr><td>The PLC restarts</td><td>Checks the sensors before moving</td><td class="n">%FT07% s</td><td class="n">at least 2 s</td></tr>
+      <tr><td>The motor jams while going to rest</td><td>The fault takes priority</td><td class="n">%FT08% s</td><td class="n">2.5 s</td></tr>
+      <tr><td>The row must leave a limit switch</td><td>Moves away slowly and stops</td><td class="n">at %FT09%°</td><td class="n">below 60°</td></tr>
+      <tr><td>The anemometer fails and recovers</td><td>Waits with the row at rest</td><td class="n">%FT10% s</td><td class="n">at least 600 s</td></tr>
+    </tbody></table></div>
+</div></section>
+
+<section id="operator">
+  <h2>What the operator sees</h2>
+  <p style="margin-top:18px">Normal operation is grey and indigo. A colour change always means something: ochre for wind, red for a fault.</p>
+  <div class="shots"><div class="tabs" id="shotTabs"></div><a id="shotLink"><img id="shot" width="1300" height="800" alt=""></a></div>
+</section>
+
+<section id="limits">
+  <h2>How far to trust these results</h2>
+  <div class="limits">
+    <div><h3>No hardware was built</h3><p>The tracker, its motor and its sensors are models. Friction, gearbox and wind values are assumptions, without datasheets or measurements.</p></div>
+    <div><h3>The site is hypothetical</h3><p>The climate is the one of Arequipa, but the 10° slope is assumed. It is a steep case, not a typical one.</p></div>
+    <div><h3>The moving row has some shade</h3><p>About 50 minutes a day on the slope, because it stops ahead of its target. The energy figures do not include it; on a clear day it costs 1.2% to 1.6%.</p></div>
+    <div><h3>The controller knows four days</h3><p>Its tables cover 20 March, 21 June, 22 September and 21 December, not the whole year.</p></div>
+    <div><h3>The real plant only checks midday</h3><p>Against a plant in Colorado the difference is %PLANT%° on 10 of 11 days, after correcting its clock by one hour. That plant does not backtrack.</p></div>
+    <div><h3>A sudden change of wind</h3><p>If a 9.5 m/s wind reverses at once, the error can pass 1.5° for some seconds. It was calculated outside the PLC tests.</p></div>
+  </div>
+</section>
+</main>
+<footer><p>A simulation project by Mitsuki Yasuda: PLC, SCADA, Simulink and Python.</p><p><a href="https://github.com/MitsukiYas/PV-Tracking">github.com/MitsukiYas/PV-Tracking</a></p></footer>
+
+<script>
+const DATA = /*DATA*/null;
+const $ = id => document.getElementById(id), NS = "http://www.w3.org/2000/svg", RAD = Math.PI / 180;
+const C = {basalt:"#1B2230", ash:"#59616B", ground:"#DDE0D8", indigo:"#2F4FB5", side:"#8FA0D4", ochre:"#C77700", paper:"#F6F7F3", hair:"#C9CDC5", soft:"#D5DCF0"};
+const signed = (v, d = 0) => (v < -0.5 * 10 ** -d ? "−" : "") + Math.abs(v).toFixed(d);
+const clock = h => { const m = Math.round(h * 60); return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"); };
+let day = 0, method = "flat", at = 68;
+
+/* ---- hillside: every ray stops at the first thing it meets ---- */
+const S = 62, CX = 600, CY = 300, TAN = Math.tan(10 * RAD), HALF = 1.14 * S, PITCH = 5.70 * S, HUB = 1.5 * S, R = 172;
+const groundY = x => CY + HUB + (x - CX) * TAN;
+const line = (x1, y1, x2, y2, c, w, extra = "") => `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${c}" stroke-width="${w}" ${extra}/>`;
+const base = (() => {
+  let s = `<polygon points="-400,${groundY(-400)} 1600,${groundY(1600)} 1600,1200 -400,1200" fill="${C.ground}"/>`;
+  for (let x = -390; x < 1600; x += 13) s += line(x, groundY(x), x - 11, groundY(x) + 13, "#9BA19F", 1);
+  return s + line(-400, groundY(-400), 1600, groundY(1600), C.basalt, 1.8);
+})();
+const dial = (() => {
+  const p = (a, r) => [CX + r * Math.sin(a * RAD), CY - r * Math.cos(a * RAD)], [a, b] = [p(-60, R), p(60, R)];
+  let s = `<path d="M${a} A${R} ${R} 0 0 1 ${b}" fill="none" stroke="${C.ash}"/>`;
+  for (let d = -60; d <= 60; d += 10) {
+    s += line(...p(d, R), ...p(d, R + (d % 30 ? 6 : 12)), C.ash, 1);
+    if (d % 30 === 0) { const [x, y] = p(d, R + 27); s += `<text x="${x}" y="${y + 5}" text-anchor="middle" font-size="15" fill="${C.ash}">${Math.abs(d)}°</text>`; }
+  }
+  return s;
+})();
+function hit(x, y, dx, dy, rows) {            // distance along the ray to the first row or to the ground
+  let t = 5000;
+  const g = (groundY(x) - y) / (dy - dx * TAN);
+  if (g > 0) t = g;
+  for (const r of rows) {
+    const ex = r.b[0] - r.a[0], ey = r.b[1] - r.a[1], det = ex * dy - ey * dx;
+    if (Math.abs(det) < 1e-6) continue;
+    const wx = r.a[0] - x, wy = r.a[1] - y, k = (ex * wy - ey * wx) / det, u = (dx * wy - dy * wx) / det;
+    if (k > 0.5 && u >= 0 && u <= 1 && k < t) t = k;
+  }
+  return t;
+}
+function draw() {
+  const D = DATA.days[day], angle = D[method === "flat" ? "flat" : "row"][at], shade = D[method === "flat" ? "shFlat" : "shRow"][at];
+  const c = Math.cos(angle * RAD), s = Math.sin(angle * RAD), rows = [];
+  for (let k = -3; k <= 3; k++) { const x = CX + k * PITCH, y = CY + k * PITCH * TAN; rows.push({k, x, y, a: [x - HALF * c, y - HALF * s], b: [x + HALF * c, y + HALF * s]}); }
+  let out = "";
+  const up = D.el[at] > 0, sx = Math.sin(D.sun[at] * RAD), sy = -Math.cos(D.sun[at] * RAD);   // towards the sun
+  if (up) {
+    out += `<g stroke="${C.ochre}" stroke-width="1.1" opacity="${D.lit[at] ? .62 : .3}">`;
+    for (let o = -1100; o <= 1100; o += 21) {     // parallel rays, across the direction of the light
+      const x = CX - sy * o + sx * 1500, y = CY + sx * o + sy * 1500;
+      if (y > groundY(x)) continue;
+      const t = hit(x, y, -sx, -sy, rows);
+      out += `<path d="M${x.toFixed(1)} ${y.toFixed(1)}L${(x - sx * t).toFixed(1)} ${(y - sy * t).toFixed(1)}"/>`;
+    }
+    out += "</g>";
+    const d = Math.min(480, Math.abs(sx) > .01 ? 520 / Math.abs(sx) : 480, 262 / Math.max(.05, -sy));
+    out += `<circle cx="${CX + sx * d}" cy="${CY + sy * d}" r="21" fill="${C.ochre}" stroke="#EDEFEA" stroke-width="6"/>`;
+  }
+  out += base + dial;
+  out += line(CX, CY, CX + (R - 14) * s, CY - (R - 14) * c, C.indigo, 1.4);
+  out += `<path d="M0 ${1 - R} l-7 13 h14z" fill="${C.indigo}" transform="translate(${CX} ${CY}) rotate(${angle})"/>`;
+  for (const r of rows) {
+    out += line(r.x, r.y, r.x, r.y + HUB, C.basalt, 4) + line(...r.a, ...r.b, r.k ? C.side : C.indigo, 9);
+    if (up && D.lit[at]) {                         // parts of the row that the light does not reach
+      let from = null; const N = 80, P = u => [r.a[0] + (r.b[0] - r.a[0]) * u, r.a[1] + (r.b[1] - r.a[1]) * u];
+      for (let i = 0; i <= N; i++) {
+        const [x, y] = P(Math.min(i + .5, N - .5) / N), dark = i < N && hit(x, y, sx, sy, rows.filter(q => q !== r)) < 4999;
+        if (dark && from === null) from = i;
+        if (!dark && from !== null) { if (i - from > 1) out += line(...P(from / N), ...P(i / N), C.basalt, 9); from = null; }
+      }
+    }
+    out += `<circle cx="${r.x}" cy="${r.y}" r="6" fill="${C.paper}" stroke="${C.basalt}" stroke-width="2"/>`;
+  }
+  $("hill").innerHTML = out;
+  $("rTime").textContent = clock(D.h[at]);
+  $("rAngle").textContent = signed(angle) + "°";
+  $("rShade").textContent = D.lit[at] ? Math.round(100 * shade) + "%" : "no direct sun";
+  $("slider").value = at; $("slider").setAttribute("aria-valuetext", clock(D.h[at]));
+  strip();
+}
+function strip() {                                   // the day under the slider: height = part of the row in shade
+  const D = DATA.days[day], sh = D[method === "flat" ? "shFlat" : "shRow"], n = sh.length - 1;
+  const first = D.el.findIndex(e => e >= 2), last = n - [...D.el].reverse().findIndex(e => e >= 2);
+  const area = sh.map((v, i) => `L${i} ${(38 - 34 * v).toFixed(1)}`).join("");
+  $("strip").innerHTML = `<rect x="0" y="37" width="${n}" height="2" fill="#5B6474"/><rect x="${first}" y="37" width="${last - first}" height="2" fill="#F2B347"/>
+    <path d="M0 38${area}L${n} 38Z" fill="#8FA7F2"/><rect x="${at - .9}" y="0" width="1.8" height="42" fill="#fff"/>`;
+  $("hintMid").textContent = `The raised part is the shade on the row: ${2 * sh.filter(v => v > .005).length} minutes in this day`;
+}
+DATA.days.forEach((d, i) => $("date").insertAdjacentHTML("beforeend", `<label><input type="radio" name="d" value="${i}" ${i ? "" : "checked"}><span>${d.name.replace("September", "Sept.").replace("December", "Dec.")}</span></label>`));
+$("date").onchange = e => { day = +e.target.value; draw(); };
+$("method").onchange = e => { method = e.target.value; draw(); };
+$("slider").oninput = e => { stop(); at = +e.target.value; draw(); };
+const ICON = {play: '<svg viewBox="0 0 16 16"><path d="M3 1l12 7-12 7z"/></svg>', pause: '<svg viewBox="0 0 16 16"><path d="M2 1h4v14H2zM10 1h4v14h-4z"/></svg>'};
+let timer = null;
+function stop() { cancelAnimationFrame(timer); timer = null; $("play").innerHTML = ICON.play; $("play").setAttribute("aria-label", "Play the day"); }
+$("play").onclick = () => {
+  if (timer !== null) return stop();
+  $("play").innerHTML = ICON.pause; $("play").setAttribute("aria-label", "Pause");
+  if (at >= 400) at = 20;
+  let last = performance.now(), pos = at;
+  const step = now => { pos += (now - last) * .022; last = now; if (pos >= 420) { at = 420; draw(); return stop(); } if (Math.floor(pos) !== at) { at = Math.floor(pos); draw(); } timer = requestAnimationFrame(step); };
+  timer = requestAnimationFrame(step);
+};
+stop(); draw();
+
+/* ---- energy ---- */
+const top0 = Math.max(...DATA.energy.map(e => e[1])), ref = DATA.energy[0][1];
+$("bars").innerHTML = DATA.energy.map(([n, v, h, c], i) => `<div><div class="name"><span>${n}</span><span>${Math.round(v).toLocaleString("en")}${i ? ` <span class="ash">+${(100 * (v / ref - 1)).toFixed(1)}%</span>` : ""}</span></div>
+  <div class="bar ${c}" style="width:${100 * v / top0}%"></div><div class="ash" style="font-size:15px;margin-top:4px">${h ? h.toLocaleString("en") + " hours a year with some shade" : "no shade between rows"}</div></div>`).join("");
+
+/* ---- error along the day ---- */
+const E = {w: 760, h: 270, l: 48, r: 4, t: 16, b: 30}, ex = h => E.l + (h - 5) / 14 * (E.w - E.l - E.r), ey = v => E.t + (2 - v) / 4 * (E.h - E.t - E.b);
+let shown = 0;
+function errChart(i) {
+  const D = DATA.days[i], svg = $("err").querySelector("svg");
+  shown = i; E.w = Math.max(300, $("err").clientWidth); svg.setAttribute("viewBox", `0 0 ${E.w} ${E.h}`);   // text keeps its size
+  let s = `<rect x="${E.l}" y="${ey(1.5)}" width="${E.w - E.l - E.r}" height="${ey(-1.5) - ey(1.5)}" fill="${C.soft}" opacity=".5"/>`;
+  for (const v of [-1.5, 0, 1.5]) s += `<text x="${E.l - 8}" y="${ey(v) + 5}" text-anchor="end" font-size="14" fill="${C.ash}">${signed(v, v ? 1 : 0)}°</text>` + (v ? line(E.l, ey(v), E.w - E.r, ey(v), C.ash, 1.3, 'stroke-dasharray="6 4"') : line(E.l, ey(v), E.w - E.r, ey(v), C.hair, 1));
+  for (let h = 6; h <= 18; h += 3) s += `<text x="${ex(h)}" y="${E.h - 8}" text-anchor="middle" font-size="14" fill="${C.ash}">${clock(h)}</text>`;
+  for (const [k, lo, hi] of D.err) s += line(ex(k / 15 + 1 / 30), ey(lo) + .8, ex(k / 15 + 1 / 30), ey(hi) - .8, C.indigo, 2.4);
+  s += `<text x="${E.w - E.r - 6}" y="${ey(1.5) - 6}" text-anchor="end" font-size="14" fill="${C.ash}">limit 1.5°</text><g class="x"></g>`;
+  svg.innerHTML = s;
+  const tip = $("err").querySelector(".tip");
+  svg.onpointermove = e => {
+    const b = svg.getBoundingClientRect(), h = 5 + ((e.clientX - b.left) / b.width * E.w - E.l) / (E.w - E.l - E.r) * 14;
+    const p = D.err.reduce((m, q) => Math.abs(q[0] / 15 - h) < Math.abs(m[0] / 15 - h) ? q : m), x = ex(p[0] / 15 + 1 / 30);
+    svg.querySelector(".x").innerHTML = line(x, E.t, x, E.h - E.b, C.basalt, 1);
+    tip.style.display = "block"; tip.style.left = Math.min(Math.max(x / E.w * b.width, 90), b.width - 90) + "px";
+    tip.textContent = `${clock(p[0] / 15)}: from ${signed(p[1], 2)}° to ${signed(p[2], 2)}°`;
+  };
+  svg.onpointerleave = () => { tip.style.display = "none"; svg.querySelector(".x").innerHTML = ""; };
+}
+function tabs(box, names, pick) {
+  box.innerHTML = names.map((n, i) => `<button type="button" aria-pressed="${!i}">${n}</button>`).join("");
+  box.onclick = e => { const i = [...box.children].indexOf(e.target); if (i < 0) return; [...box.children].forEach((b, k) => b.setAttribute("aria-pressed", k === i)); pick(i); };
+  pick(0);
+}
+tabs($("errTabs"), DATA.days.map((d, i) => `${d.name}: ${DATA.maxErr[i].toFixed(2)}°`), errChart);
+
+new ResizeObserver(() => { if (Math.abs($("err").clientWidth - E.w) > 2) errChart(shown); }).observe($("err"));
+
+/* ---- SCADA ---- */
+const SHOTS = [["Tracking", "overview", "Overview while tracking: section of the hillside with the live angle, wind, motor current and motor starts"], ["Wind protection", "wind", "Overview during a gust: the state is highlighted in ochre and the row moves to 0 degrees"],
+  ["Operation", "operation", "Operation screen: manual movement, settings and recovery from a fault"], ["Trends", "trends", "Trends screen: angle, wind, motor current and state of the PLC"]];
+tabs($("shotTabs"), SHOTS.map(s => s[0]), i => { const f = `evidence/e4_fuxa_${SHOTS[i][1]}_screen.png`; $("shot").src = f; $("shot").alt = SHOTS[i][2]; $("shotLink").href = f; });
+</script>
+</body>
+</html>

@@ -207,7 +207,7 @@
       "true_tracking": {
         "name": "True Tracking (No BT)",
         "poa_annual_kWh_m2": 2925.7,
-        "shaded_hours_yr": 1057,
+        "shaded_hours_yr": 732,
         "yield_geom_kWh_kWp": 2394.6,
         "yield_landscape_thirds_kWh_kWp": 2354.7,
         "yield_halfcut_portrait_kWh_kWp": 2325.7,
@@ -232,7 +232,7 @@
       "flat_bt_on_slope": {
         "name": "Flat BT on +10\u00b0 Slope",
         "poa_annual_kWh_m2": 2870.0,
-        "shaded_hours_yr": 667,
+        "shaded_hours_yr": 507,
         "yield_geom_kWh_kWp": 2348.9,
         "yield_landscape_thirds_kWh_kWp": 2310.8,
         "yield_halfcut_portrait_kWh_kWp": 2292.2,
@@ -302,7 +302,7 @@
         "vs_fixed_pct": 20.79,
         "vs_flat_bt_pct": 2.48,
         "vs_flat_bt_proportional_pct": 0.65,
-        "flat_bt_shaded_hours": 681,
+        "flat_bt_shaded_hours": 588,
         "own_shaded_hours": 0
       },
       {
@@ -311,7 +311,7 @@
         "vs_fixed_pct": 20.66,
         "vs_flat_bt_pct": 2.63,
         "vs_flat_bt_proportional_pct": 1.02,
-        "flat_bt_shaded_hours": 694,
+        "flat_bt_shaded_hours": 525,
         "own_shaded_hours": 0
       },
       {
@@ -320,16 +320,16 @@
         "vs_fixed_pct": 19.35,
         "vs_flat_bt_pct": 3.89,
         "vs_flat_bt_proportional_pct": 1.38,
-        "flat_bt_shaded_hours": 667,
+        "flat_bt_shaded_hours": 507,
         "own_shaded_hours": 0
       },
       {
         "slope_deg": -10.0,
         "yield_kWh_kWp": 2342.6,
         "vs_fixed_pct": 17.41,
-        "vs_flat_bt_pct": 2.99,
-        "vs_flat_bt_proportional_pct": 0.05,
-        "flat_bt_shaded_hours": 720,
+        "vs_flat_bt_pct": 2.84,
+        "vs_flat_bt_proportional_pct": -0.06,
+        "flat_bt_shaded_hours": 634,
         "own_shaded_hours": 0
       }
     ],
@@ -340,7 +340,7 @@
         "vs_fixed_pct": 19.35,
         "vs_flat_bt_pct": 3.89,
         "vs_flat_bt_proportional_pct": 1.38,
-        "flat_bt_shaded_hours": 667,
+        "flat_bt_shaded_hours": 507,
         "own_shaded_hours": 0,
         "annual_dni_kWh_m2": 2607.1
       },
@@ -348,9 +348,9 @@
         "slope_deg": 10.0,
         "yield_kWh_kWp": 2322.0,
         "vs_fixed_pct": 16.45,
-        "vs_flat_bt_pct": 3.12,
-        "vs_flat_bt_proportional_pct": 0.84,
-        "flat_bt_shaded_hours": 667,
+        "vs_flat_bt_pct": 3.11,
+        "vs_flat_bt_proportional_pct": 0.83,
+        "flat_bt_shaded_hours": 507,
         "own_shaded_hours": 0,
         "annual_dni_kWh_m2": 2348.1
       },
@@ -360,7 +360,7 @@
         "vs_fixed_pct": 18.11,
         "vs_flat_bt_pct": 4.08,
         "vs_flat_bt_proportional_pct": 0.63,
-        "flat_bt_shaded_hours": 667,
+        "flat_bt_shaded_hours": 507,
         "own_shaded_hours": 0,
         "annual_dni_kWh_m2": 2720.3
       }

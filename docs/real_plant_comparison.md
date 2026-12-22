@@ -61,13 +61,15 @@ Comparing the fleet median of the `220` active rows against our tracking kernel 
 | Configuration | Shaded hours per year | AC yield, loss proportional to shade (kWh/kWp) | AC yield, half-cut portrait (kWh/kWp) | Row, half-cut (kWh/year) | Gain over fixed |
 |---|---|---|---|---|---|
 | Fixed structure, 16° north | 0 | 1,995.3 | 1,995.3 | 30,728 | – |
-| Tracking without backtracking | 1,057 | 2,394.6 | 2,325.7 | 35,816 | +16.56% |
-| Flat backtracking on the slope | 667 | 2,348.9 | 2,292.2 | 35,299 | +14.88% |
+| Tracking without backtracking | 732 | 2,394.6 | 2,325.7 | 35,816 | +16.56% |
+| Flat backtracking on the slope | 507 | 2,348.9 | 2,292.2 | 35,299 | +14.88% |
 | **Slope-aware backtracking** | 0 | 2,381.4 | 2,381.4 | 36,673 | +19.35% |
+
+Shade is counted only with the sun over the plane of the ground. Until 2026-12-21 this report gave 667 hours for the flat formula, which included 160 with the sun still behind the hillside. The energy did not change, because the weather file has no direct light in those hours.
 
 **Net of its own consumption**, the slope-aware tracker produces **5,930 kWh/year more per row than the fixed structure (+19.30%)**. The controller uses about 7 times more energy than the motor. Together they take 0.04% of the production.
 
-**Left out:** reflection on the glass, light on the back of the panels, and the sky that each row hides from its neighbours. The fixed structure is assumed to have no shade between its rows, and the tracker to follow its ideal angle exactly. In the simulated days the moving row has some shade, which costs 1.2% to 1.7% of the light of a clear day with half-cut modules ([details](../tests/normal_tests.md#shade-on-the-row-as-it-really-moves)). So the gain is an estimate, not a yield study.
+**Left out:** reflection on the glass, light on the back of the panels, and the sky that each row hides from its neighbours. The fixed structure is assumed to have no shade between its rows, and the tracker to follow its ideal angle exactly. In the simulated days the moving row has some shade, which costs 1.2% to 1.6% of the light of a clear day with half-cut modules ([details](../tests/normal_tests.md#shade-on-the-row-as-it-really-moves)). So the gain is an estimate, not a yield study.
 
 ### 2.3 How the gain depends on the shading model
 
@@ -89,10 +91,10 @@ These are simplified models of direct light only, so read them as a range. The g
 | Ground slope | Gain over fixed | Gain over flat backtracking | Shaded hours with flat backtracking |
 |---|---|---|---|
 | 0° (flat) | +20.75% | 0.00% | 0 |
-| 3° (5%), down towards the West | +20.79% | +2.48% | 681 |
-| 5° (9%), down towards the West | +20.66% | +2.63% | 694 |
-| **10° (18%), down towards the West: the one used here** | +19.35% | +3.89% | 667 |
-| 10° (18%), down towards the East | +17.41% | +2.99% | 720 |
+| 3° (5%), down towards the West | +20.79% | +2.48% | 588 |
+| 5° (9%), down towards the West | +20.66% | +2.63% | 525 |
+| **10° (18%), down towards the West: the one used here** | +19.35% | +3.89% | 507 |
+| 10° (18%), down towards the East | +17.41% | +2.84% | 634 |
 
 Half-cut modules in portrait. The slope-aware version has no shaded hours in any of these cases.
 

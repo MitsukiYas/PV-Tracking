@@ -24,14 +24,14 @@ from pathlib import Path
 import sys
 import time
 
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import numpy as np
 import requests
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tests"))
+
+sys.path.insert(0, str(ROOT))
+from tracking.plot_style import ASH, BASALT, INDIGO, INDIGO_SOFT, OCHRE, PAPER, degrees, heading, hours, limit, panel, plt
 
 import plc_pool
 from sil_loop import P, SCAN_S, Loop, Plc, _i16, at_rest, clean_start
@@ -210,40 +210,56 @@ def run_manual_via_fuxa() -> dict:
 
 
 def plot(res: dict, ts) -> None:
-    colors = {"nt1_flat_mar20": "#64748b", "nt2_slope_mar20": "#d62728", "nt3a_jun21": "#2ca02c", "nt3b_dec21": "#1f77b4", "nt3c_sep22": "#9333ea"}
-    fig, axes = plt.subplots(2, 2, figsize=(14.5, 8.8), dpi=150)
-    ax = axes[0, 0]
-    ax.plot(ts["nt1_flat_mar20_t"], ts["nt1_flat_mar20_tg"], "k--", lw=1.0, label="Target (flat)")
-    for k in ("nt1_flat_mar20", "nt2_slope_mar20"):
-        ax.plot(ts[f"{k}_t"], ts[f"{k}_th"], color=colors[k], lw=1.7, label=res[k]["label"])
-    ax.set_title("Flat ground and 10° slope, 20 March")
-    ax = axes[0, 1]
-    worst = max(1.5, *(res[k]["max_err_deg"] for k in DAYS))
-    for k in DAYS:
-        t, st = ts[f"{k}_t"], ts[f"{k}_st"]
+    fig = plt.figure(figsize=(15, 10.6))
+    worst, starts = max(res[k]["max_err_deg"] for k in DAYS), [res[k]["starts"] for k in DAYS]
+    heading(fig, "Five simulated days with the PLC in control",
+            f"The row never strays more than {worst:.2f}° from its target after the sunrise move, with {min(starts)} to {max(starts)} motor starts a day.")
+    gs = fig.add_gridspec(3, 10, height_ratios=[2.0, 1.15, 1.05], left=0.05, right=0.985, top=0.835, bottom=0.035, hspace=0.56, wspace=0.55)
+
+    ax, k = fig.add_subplot(gs[0, :]), "nt2_slope_mar20"
+    t, th, tg = (ts[f"{k}_{n}"] for n in ("t", "th", "tg"))
+    ax.plot(t, tg, color=BASALT, lw=1.2, label="Target"); ax.plot(t, th, color=INDIGO, lw=2.2, label="Row")
+    for x, y, text in ((6.05, 14, "the sun rises,\nthe row lies with the slope"), (8.45, -59, "backtracking ends"), (11.2, 14, "follows the sun"),
+                       (15.6, 47, "end of travel, 55°"), (17.95, 12, "back to rest")):
+        ax.annotate(text, (x, y), fontsize=11, color=ASH, va="bottom")
+    hours(ax, 5, 19, 2); ax.set_xlim(5, 19.6); degrees(ax); ax.legend(loc="lower right", ncol=2)
+    panel(ax, "20 March on the 10° slope", "angle of the row, simulated local time")
+    box = ax.inset_axes([0.60, 0.10, 0.17, 0.42]); m = (t > 12.0) & (t < 12.5)
+    box.plot(t[m], tg[m], color=BASALT, lw=1.2); box.plot(t[m], th[m], color=INDIGO, lw=2.2)
+    box.set_xticks([12, 12.5], ["12:00", "12:30"], fontsize=9.5); box.set_yticks([]); box.grid(False)
+    box.set_title("steps of about 1.8°", fontsize=10.5, color=ASH, loc="left")
+
+    for i, key in enumerate(DAYS):
+        ax = fig.add_subplot(gs[1, 2 * i:2 * i + 2])
+        t, st = ts[f"{key}_t"], ts[f"{key}_st"]
         m = (st == 2) & (t >= t[st == 2][0] + 0.05)
-        ax.plot(t[m], (ts[f"{k}_th"] - ts[f"{k}_tg"])[m], color=colors[k], lw=0.8, alpha=0.8, label=f"{res[k]['label']} (max {res[k]['max_err_deg']:.2f}°)")
-    for v in (1.5, -1.5):
-        ax.axhline(v, color="k", ls=":", lw=1.1, label="Limit ±1.5° (REQ-02)" if v > 0 else None)
-    ax.set_ylim(-2.5 * worst, 1.6 * worst); ax.set_ylabel("Tracking error [°]")
-    ax.set_title("Tracking error, after the 3 min sunrise move")
-    ax = axes[1, 0]
-    for k in ("nt3a_jun21", "nt2_slope_mar20", "nt3c_sep22", "nt3b_dec21"):
-        ax.plot(ts[f"{k}_t"], ts[f"{k}_th"], color=colors[k], lw=1.5, label=res[k]["label"])
-    ax.set_title("10° slope on four dates")
-    for ax in (axes[0, 0], axes[1, 0]):
-        ax.set_ylim(-62, 62); ax.set_ylabel("Tracker angle [°]")
-    for ax in (axes[0, 0], axes[0, 1], axes[1, 0]):
-        ax.set_xlim(5.0, 19.0); ax.set_xlabel("Simulated local time [h]"); ax.grid(True, alpha=0.3)
-    axes[0, 0].legend(fontsize=8); axes[1, 0].legend(fontsize=8); axes[0, 1].legend(fontsize=7.3, loc="lower center", ncol=2)
-    ax = axes[1, 1]
-    bars = ax.bar(range(len(DAYS)), [res[k]["starts"] for k in DAYS], width=0.55, color=[colors[k] for k in DAYS])
-    for b, k in zip(bars, DAYS):
-        ax.text(b.get_x() + b.get_width() / 2, b.get_height() - 4, f"{res[k]['starts']}\n({res[k]['rms_err_deg']:.2f}° RMS)", ha="center", va="top", color="white", fontsize=8.5)
-    ax.axhline(120, color="#dc2626", ls="--", lw=1.6, label="Limit 120 per day (REQ-04)")
-    ax.set_xticks(range(len(DAYS))); ax.set_xticklabels([res[k]["label"].replace(" ", "\n", 1) for k in DAYS], fontsize=8)
-    ax.set_ylim(0, 145); ax.grid(True, axis="y", alpha=0.3); ax.legend(fontsize=8); ax.set_title("Motor starts per day")
-    fig.tight_layout(); fig.savefig(FIG); plt.close(fig)
+        ax.axhspan(-1.5, 1.5, color=INDIGO_SOFT, alpha=0.45, lw=0, zorder=0)
+        ax.plot(t[m], (ts[f"{key}_th"] - ts[f"{key}_tg"])[m], color=INDIGO, lw=0.7)
+        ax.set_ylim(-2, 2); ax.set_yticks([-1.5, 0, 1.5], ["−1.5°", "0°", "1.5°"] if i == 0 else []); hours(ax, 6, 18, 6)
+        ground, date = res[key]["label"].split(" ", 1)[1].split(", ")
+        panel(ax, f"{date}, {ground}", f"at most {res[key]['max_err_deg']:.2f}°" + (" from the target" if i == 0 else " (band: allowed)" if i == 1 else ""))
+
+    ax = fig.add_subplot(gs[2, 1:5])
+    sensor = res.get("nt7_sensor_error", {})
+    y = np.arange(len(DAYS))[::-1]
+    for yy, key in zip(y, DAYS):
+        a, b = res[key]["max_err_deg"], max((v["max_err_deg"] for n, v in sensor.items() if n.startswith(key)), default=np.nan)
+        ax.plot([a, b], [yy, yy], color=INDIGO, lw=1.6)
+        ax.plot([a], [yy], "o", ms=9, color=INDIGO); ax.plot([b], [yy], "o", ms=9, color=PAPER, mec=INDIGO, mew=2)
+        ax.annotate(f"{a:.2f}°", (a, yy), (-10, 0), textcoords="offset points", ha="right", va="center", fontsize=10.5)
+        ax.annotate(f"{b:.2f}°", (b, yy), (10, 0) if b < 1.47 else (-10, 11), textcoords="offset points", ha="left" if b < 1.47 else "center", va="center", fontsize=10.5, bbox=dict(fc=PAPER, ec="none", pad=0.8))
+    ax.axvline(1.5, color=ASH, lw=1.3, ls=(0, (5, 3.5))); ax.annotate("limit 1.5°", (1.5, 4.55), (5, 0), textcoords="offset points", fontsize=10, color=ASH, va="center")
+    ax.set_yticks(y, [res[k]["label"].split(" ", 1)[1] for k in DAYS]); ax.set_xlim(1.1, 1.58); ax.set_ylim(-0.6, 4.9); ax.set_xticks([]); ax.grid(False)
+    panel(ax, "Largest error", "filled: normal sensor; open: sensor wrong by 0.3°, the most allowed")
+
+    ax = fig.add_subplot(gs[2, 5:])
+    ax.barh(y, starts, height=0.56, color=INDIGO)
+    for yy, v in zip(y, starts):
+        ax.annotate(str(v), (v, yy), (-6, 0), textcoords="offset points", ha="right", va="center", fontsize=10.5, color="white")
+    ax.axvline(120, color=ASH, lw=1.3, ls=(0, (5, 3.5))); ax.annotate("limit 120", (120, 4.55), (5, 0), textcoords="offset points", fontsize=10, color=ASH, va="center")
+    ax.set_yticks([]); ax.set_xlim(0, 135); ax.set_ylim(-0.6, 4.9); ax.set_xticks([]); ax.grid(False)
+    panel(ax, "Motor starts in the day", "same order of days")
+    fig.savefig(FIG); plt.close(fig)
 
 
 def run_sensor_days() -> dict:

@@ -6,145 +6,89 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import subprocess
+import sys
 import numpy as np
 import pandas as pd
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
-from matplotlib.patches import FancyBboxPatch, FancyArrowPatch
+from matplotlib.patches import FancyArrowPatch, FancyBboxPatch
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from tracking.plot_style import ASH, BASALT, FAULT, GROUND, HAIR, INDIGO, INDIGO_SOFT, OCHRE, OCHRE_SOFT, PAPER, heading, panel, plt
+
 OUT = ROOT / "docs" / "evidence"
 OUT.mkdir(parents=True, exist_ok=True)
 
 
 def make_architecture_and_plc_photo():
-    fig, (left, right) = plt.subplots(1, 2, figsize=(16, 7.6), dpi=170)
-    fig.patch.set_facecolor("#ffffff")
-    for ax, title in [(left, "How the parts connect (simulation only)"), (right, "PLC states")]:
+    fig = plt.figure(figsize=(15, 9.2))
+    heading(fig, "How the parts connect, and what the PLC does", "Everything is simulated. The protections are only in the PLC, so they work without the SCADA.")
+    left, right = fig.add_axes([0.03, 0.03, 0.45, 0.82]), fig.add_axes([0.52, 0.03, 0.46, 0.82])
+    for ax in (left, right):
         ax.set_xlim(0, 10); ax.set_ylim(0, 10); ax.axis("off")
-        ax.set_title(title, fontsize=14, fontweight="bold", pad=8, color="#0f172a")
 
-    def box(ax, x, y, w, h, title, body, fill, edge, dashed=False):
-        ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0,rounding_size=0.18", fc=fill, ec=edge,
-                                    lw=1.8, ls="--" if dashed else "-"))
-        ax.text(x + w / 2, y + h - 0.2, title, ha="center", va="top", fontsize=11, fontweight="bold", color=edge)
-        ax.text(x + w / 2, y + h - 0.66, body, ha="center", va="top", fontsize=9.3, color="#1e293b", linespacing=1.4)
+    def block(ax, x, y, w, h, title, body, edge=BASALT, fill=PAPER, dashed=False):
+        ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="square,pad=0", fc=fill, ec=edge, lw=1.5, ls="--" if dashed else "-"))
+        ax.text(x + 0.22, y + h - 0.22, title, va="top", fontsize=13.5)
+        ax.text(x + 0.22, y + h - 0.82, body, va="top", fontsize=10.8, color=ASH, linespacing=1.45)
 
-    def arrow(ax, start, end, label="", at=None, color="#334155", dashed=False):
-        ax.add_patch(FancyArrowPatch(start, end, arrowstyle="-|>,head_length=6,head_width=3.5", lw=1.7, color=color,
-                                     shrinkA=0, shrinkB=0, ls="--" if dashed else "-"))
-        if label:
-            ax.text(*at, label, ha="center", va="center", fontsize=8.8, color=color, linespacing=1.25,
-                    bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none"))
+    def arrow(ax, start, end, text="", at=None, color=BASALT, ha="center", bend=0.0):
+        ax.add_patch(FancyArrowPatch(start, end, arrowstyle="-|>,head_length=6,head_width=3", lw=1.4, color=color, shrinkA=0, shrinkB=0,
+                                     connectionstyle=f"arc3,rad={bend}"))
+        if text:
+            ax.text(*at, text, ha=ha, va="center", fontsize=10.5, color=BASALT, linespacing=1.3, bbox=dict(fc=PAPER, ec="none", pad=1.5))
 
-    # --- Left: parts and data flow ---
-    box(left, 0.3, 7.9, 9.4, 1.7, "Target angles (Python, pvlib)",
-        "Sun position and backtracking adapted to the slope, 1-minute tables for 4 days of the year\n"
-        "Hypothetical site: Arequipa climate with an assumed 10° slope", "#eff6ff", "#1d4ed8")
-    box(left, 0.3, 3.75, 3.7, 3.0, "Tracker model",
-        "24 V motor, worm gear with\n0.40° backlash, 28 modules,\nwind, sensors and faults\n\n"
-        "Python: 24-hour and fault tests\nSimulink: test NT-04", "#f0fdf4", "#15803d")
-    box(left, 6.0, 3.75, 3.7, 3.0, "PLC (OpenPLC, 50 ms scan)",
-        "State machine\nMotor control\nWind and fault protection\nChecks every operator command\n\n"
-        "All the protections are here", "#fefce8", "#a16207")
-    box(left, 6.0, 0.4, 3.7, 2.2, "SCADA (FUXA)",
-        "Overview, operation and trends\n10 alarms with acknowledgement\nCSV export", "#fff7ed", "#c2410c")
-    box(left, 0.3, 0.4, 3.7, 2.2, "Controller electronics",
-        "Written specification only\nNo schematic, PCB or prototype", "#f8fafc", "#64748b", dashed=True)
-    arrow(left, (7.85, 7.9), (7.85, 6.75), "angle tables", (7.85, 7.33), "#1d4ed8")
-    arrow(left, (4.0, 5.85), (6.0, 5.85), "angle, wind,\ncurrent, limits", (5.0, 6.35), "#15803d")
-    arrow(left, (6.0, 4.6), (4.0, 4.6), "motor\ncommand", (5.0, 4.1), "#a16207")
-    arrow(left, (7.1, 2.6), (7.1, 3.75), "commands", (6.75, 3.17), "#c2410c")
-    arrow(left, (8.6, 3.75), (8.6, 2.6), "state, alarms", (8.75, 3.17), "#a16207")
-    arrow(left, (2.15, 2.6), (2.15, 3.75), "future link to a real tracker", (2.15, 3.17), "#64748b", dashed=True)
-    left.text(5.0, 0.02, "Links between tracker, PLC and SCADA: Modbus TCP, local only", ha="center", fontsize=9, color="#475569")
+    block(left, 0, 8.0, 9.6, 1.75, "Target angles", "Python and pvlib: position of the sun and backtracking on the slope.\nTables with one angle per minute, for four days of the year")
+    block(left, 0, 3.9, 3.9, 3.0, "Tracker", "Motor, worm gear, 28 modules,\nwind, sensors and faults\n\nPython for the long tests,\nSimulink for the speed test")
+    block(left, 5.7, 3.9, 3.9, 3.0, "PLC", "OpenPLC, one scan every 50 ms\n\nStates, motor control, wind and\nfault protection. Checks every\norder of the operator", INDIGO, INDIGO_SOFT)
+    block(left, 5.7, 0.2, 3.9, 2.4, "SCADA", "FUXA: overview, operation\nand trends, 10 alarms,\nexport to CSV")
+    block(left, 0, 0.2, 3.9, 2.4, "Electronics", "Only a written specification.\nNothing was built", ASH, PAPER, True)
+    arrow(left, (7.65, 8.0), (7.65, 6.9), "tables", (7.65, 7.45))
+    arrow(left, (3.9, 6.1), (5.7, 6.1), "angle, wind,\ncurrent, limits", (4.8, 6.72))
+    arrow(left, (5.7, 4.7), (3.9, 4.7), "motor", (4.8, 4.35))
+    arrow(left, (7.0, 2.6), (7.0, 3.9), "orders", (6.85, 3.25), ha="right"); arrow(left, (8.3, 3.9), (8.3, 2.6), "states, alarms", (8.42, 3.25), ha="left")
 
-    # --- Right: states, priority and transitions ---
-    box(right, 0.3, 7.0, 4.1, 2.5, "3  WIND PROTECTION  (priority 2)",
-        "Moves to 0° and waits\nEnters at 14 m/s for 3 s, a gust of 18 m/s,\nan anemometer fault or an operator order",
-        "#fffbeb", "#b45309")
-    box(right, 5.6, 7.0, 4.1, 2.5, "5  FAULT  (priority 1)",
-        "Motor off: jam, row not moving, inclinometer,\nlimit switch or communication lost\n"
-        "On a limit switch: acknowledge, then\nLIMIT ESCAPE at 30% drive, then reset", "#fef2f2", "#b91c1c")
-    box(right, 3.3, 4.75, 3.4, 1.2, "0  START", "Motor off, 2 s of checks", "#f1f5f9", "#334155")
-    right.add_patch(FancyBboxPatch((0.3, 1.0), 9.4, 2.7, boxstyle="round,pad=0,rounding_size=0.18",
-                                   fc="#ffffff", ec="#94a3b8", lw=1.4))
-    right.text(5.0, 3.5, "Normal operation", ha="center", va="top", fontsize=10.5, fontweight="bold", color="#475569")
-    box(right, 0.6, 1.25, 2.4, 1.75, "1  NIGHT", "Sun below 2°\nRow at 0°", "#eef2ff", "#3730a3")
-    box(right, 3.8, 1.25, 2.4, 1.75, "2  TRACKING", "Follows the table\nStarts at 1.05° error\nStops 0.50° ahead", "#f0fdf4", "#15803d")
-    box(right, 7.0, 1.25, 2.4, 1.75, "4  MANUAL", "Operator angle\nwithin ±55°", "#faf5ff", "#7e22ce")
-    arrow(right, (3.0, 2.35), (3.8, 2.35), color="#475569"); arrow(right, (3.8, 1.85), (3.0, 1.85), color="#475569")
-    arrow(right, (6.2, 2.35), (7.0, 2.35), color="#475569"); arrow(right, (7.0, 1.85), (6.2, 1.85), color="#475569")
-    arrow(right, (0.95, 3.7), (0.95, 7.0), "high\nwind", (0.95, 5.35), "#b45309")
-    arrow(right, (2.3, 7.0), (2.3, 3.7), "below 11 m/s\nfor 600 s", (2.3, 5.35), "#475569")
-    arrow(right, (8.9, 3.7), (8.9, 7.0), "critical\nfault", (8.9, 5.35), "#b91c1c")
-    arrow(right, (4.4, 8.9), (5.6, 8.9), "critical\nfault", (5.0, 9.42), "#b91c1c")
-    arrow(right, (5.9, 5.95), (5.9, 7.0), "critical\nfault", (5.4, 6.45), color="#b91c1c")
-    arrow(right, (7.2, 7.0), (6.7, 5.6), "fault cleared\nand reset", (7.75, 6.2), "#475569")
-    arrow(right, (3.8, 5.95), (3.8, 7.0), "high\nwind", (4.25, 6.45), "#b45309")
-    arrow(right, (5.0, 4.75), (5.0, 3.7), "checks OK", (5.0, 4.22), "#475569")
-    right.text(5.0, 0.5, "The PLC keeps tracking and protecting the row if the SCADA stops (test FT-05).\n"
-               "Manual mode can be entered from night or tracking.", ha="center", va="center", fontsize=9, color="#475569",
-               linespacing=1.4)
-
-    fig.tight_layout()
-    fig.savefig(OUT / "e3_architecture_and_plc_states.png", dpi=170)
-    plt.close(fig)
+    block(right, 0, 7.6, 4.3, 2.15, "Wind protection", "The row goes to 0° and waits.\n14 m/s for 3 s, a gust of 18 m/s,\na broken anemometer or an order", OCHRE, OCHRE_SOFT)
+    block(right, 5.7, 7.6, 4.3, 2.15, "Fault", "Motor off: jam, row not moving,\nsensor, limit switch or lost link.\nThe operator must reset it", FAULT, "#F3DAD6")
+    block(right, 3.1, 4.9, 3.8, 1.35, "Starting", "Motor off, 2 s of checks")
+    right.add_patch(FancyBboxPatch((0, 0.2), 10, 3.4, boxstyle="square,pad=0", fc=GROUND, ec="none"))
+    right.text(0.22, 3.38, "Normal operation", va="top", fontsize=13.5)
+    block(right, 0.25, 0.45, 2.85, 2.1, "Night", "Sun below 2°,\nrow at 0°")
+    block(right, 3.55, 0.45, 2.95, 2.1, "Tracking", "Starts at 1.05° of\nerror, stops 0.50°\nahead", INDIGO, INDIGO_SOFT)
+    block(right, 6.95, 0.45, 2.8, 2.1, "Manual", "Angle chosen by\nthe operator, ±55°")
+    for a, b in ((3.1, 3.55), (6.5, 6.95)):
+        arrow(right, (a, 1.75), (b, 1.75)); arrow(right, (b, 1.2), (a, 1.2))
+    arrow(right, (0.8, 3.6), (0.8, 7.6), "wind", (0.8, 5.6), OCHRE); arrow(right, (2.2, 7.6), (2.2, 3.6), "below 11 m/s\nfor 600 s", (2.2, 6.75))
+    arrow(right, (9.2, 3.6), (9.2, 7.6), "fault", (9.2, 5.6), FAULT); arrow(right, (4.3, 8.7), (5.7, 8.7), "fault", (5.0, 8.7), FAULT)
+    arrow(right, (7.4, 7.6), (6.4, 6.25), "reset", (6.9, 6.95)); arrow(right, (5.0, 4.9), (5.0, 3.6), "checks passed", (5.0, 4.25))
+    fig.savefig(OUT / "e3_architecture_and_plc_states.png"); plt.close(fig)
 
 
 def make_scada_csv_photo():
-    df_t = pd.read_csv(ROOT / "scada" / "exports" / "scada_trends.csv", parse_dates=["dt"])
-    df_a = pd.read_csv(ROOT / "scada" / "exports" / "scada_alarms_history.csv")
-
-    fig, axes = plt.subplots(2, 2, figsize=(14.5, 7.6), dpi=160)
-    t_rel = (df_t["dt"] - df_t["dt"].iloc[0]).dt.total_seconds() / 60.0
-
-    # Panel 1: Angle & Target from real FUXA DAQ export
-    ax = axes[0, 0]
-    ax.plot(t_rel, df_t["t_plc_target"], "k--", lw=1.2, label="PLC Target [°]")
-    ax.plot(t_rel, df_t["t_plc_incl_filt"], "#2563eb", lw=1.5, label="PLC Filtered Angle [°]")
-    ax.set_xlabel("FUXA Recording Elapsed Time [min]"); ax.set_ylabel("Angle [°]")
-    ax.set_title(f"FUXA Exported DAQ Trends ({len(df_t)} rows · scada_trends.csv)")
-    ax.grid(True, alpha=0.3); ax.legend(fontsize=8.5)
-
-    # Panel 2: Wind & Motor Current from real FUXA DAQ export
-    ax = axes[0, 1]
-    ax.plot(t_rel, df_t["t_plant_wind"], "#d97706", lw=1.4, label="Wind Speed [m/s]")
-    ax.set_ylabel("Wind [m/s]", color="#b45309"); ax.grid(True, alpha=0.3)
-    ax2 = ax.twinx()
-    ax2.plot(t_rel, df_t["t_plant_curr"], "#dc2626", lw=1.2, alpha=0.85, label="Motor Current [A]")
-    ax2.set_ylabel("Motor Current [A]", color="#dc2626")
-    ax.set_xlabel("FUXA Recording Elapsed Time [min]")
-    ax.set_title("FUXA Exported Wind Gusts & Overcurrent Events")
-    ax.legend(loc="upper left", fontsize=8.5); ax2.legend(loc="upper right", fontsize=8.5)
-
-    # Panel 3: PLC State & Active Alarm Bitmask
-    ax = axes[1, 0]
-    ax.step(t_rel, df_t["t_plc_state"], where="post", color="#16a34a", lw=1.6, label="PLC State (0..5)")
-    ax.set_yticks([0, 1, 2, 3, 4, 5])
-    ax.set_yticklabels(["0:START", "1:NIGHT", "2:TRACK", "3:WIND", "4:MAN", "5:FAULT"], fontsize=8)
-    ax.set_xlabel("FUXA Recording Elapsed Time [min]"); ax.set_ylabel("PLC State")
-    ax.set_title("FUXA Exported State Transitions (Live SiL Fault Campaign)")
-    ax.grid(True, alpha=0.3); ax.legend(fontsize=8.5)
-
-    # Panel 4: Alarm History Breakdown (scada_alarms_history.csv)
-    ax = axes[1, 1]
-    counts = df_a["name"].value_counts()
-    colors = ["#dc2626" if "PLANT" in n or "OVER" in n else ("#d97706" if "WIND" in n else "#475569") for n in counts.index]
-    bars = ax.barh(range(len(counts)), counts.values, color=colors, height=0.55)
-    ax.set_yticks(range(len(counts))); ax.set_yticklabels(counts.index, fontsize=8.5, fontweight="bold")
-    ax.invert_yaxis()
-    for b, v in zip(bars, counts.values):
-        ax.text(v + 0.25, b.get_y() + b.get_height()/2, f"{v} events", va="center", fontsize=8.5, fontweight="bold")
-    ax.set_xlim(0, max(counts.values) * 1.28)
-    ax.set_xlabel("Logged Alarm Occurrences")
-    ax.set_title(f"FUXA Alarm Chronicle ({len(df_a)} total records · scada_alarms_history.csv)")
-    ax.grid(True, axis="x", alpha=0.3)
-
-    fig.tight_layout()
-    fig.savefig(OUT / "e4_scada_exported_history.png", dpi=160)
-    plt.close(fig)
+    alarms = pd.read_csv(ROOT / "scada" / "exports" / "scada_alarms_history.csv")
+    trend = pd.read_csv(ROOT / "scada" / "exports" / "scada_trends.csv", parse_dates=["dt"])
+    text = {"ALM_01_OVERCURRENT": "Motor overcurrent", "ALM_02_INCL_OOR": "Inclinometer out of range", "ALM_03_INCL_FROZEN": "Row not moving",
+            "ALM_04_LIMIT_EAST": "East limit switch", "ALM_05_LIMIT_WEST": "West limit switch", "ALM_06_PLANT_COMM": "Tracker not communicating",
+            "ALM_07_WIND_OOR": "Anemometer fault", "ALM_08_HIGH_WIND": "High wind", "ALM_09_SCADA_COMM": "SCADA was disconnected",
+            "ALM_10_CMD_REJECTED": "Order rejected"}
+    column = next(col for col in ("ontime", "onTime", "dt", "starttime", "start") if col in alarms.columns)
+    when = pd.to_datetime(alarms[column], unit="ms" if pd.api.types.is_numeric_dtype(alarms[column]) else None)
+    zero = trend["dt"].iloc[0]
+    if when.dt.tz is None and zero.tzinfo is not None:
+        zero = zero.tz_localize(None)
+    at = (when - when.min()).dt.total_seconds() / 60.0
+    fig, ax = plt.subplots(figsize=(15, 5.8))
+    heading(fig, "The alarm record exported from the SCADA", f"{len(alarms)} alarms of all 10 types in one run of the fault tests ({len(trend)} rows of trends in the other file).")
+    for y, (code, name) in enumerate(reversed(text.items())):
+        x = at[alarms["name"] == code]
+        color = FAULT if code[4:6] <= "06" else OCHRE if code[4:6] <= "08" else ASH
+        ax.axhline(y, color=HAIR, lw=0.8, zorder=0); ax.plot(x, [y] * len(x), "o", ms=11, color=color, mec=PAPER, mew=1.5)
+        ax.annotate(str(len(x)), (1.0, y), (10, 0), xycoords=("axes fraction", "data"), textcoords="offset points", va="center", fontsize=11.5)
+    ax.set_yticks(range(len(text)), list(reversed(text.values())), fontsize=11.5, color=BASALT); ax.grid(False)
+    ticks = range(0, int(np.ceil(at.max())) + 1); ax.set_xticks(ticks, [f"{m} min" for m in ticks]); ax.set_xlim(-0.08, at.max() + 0.12)
+    for k, (color, name) in enumerate(((FAULT, "stops the motor"), (OCHRE, "sends the row to rest"), (ASH, "only informs"))):
+        fig.text(0.60 + 0.125 * k, 0.80, "●", color=color, fontsize=13); fig.text(0.613 + 0.125 * k, 0.802, name, fontsize=11, color=ASH)
+    fig.subplots_adjust(left=0.17, right=0.965, top=0.77, bottom=0.08)
+    fig.savefig(OUT / "e4_scada_exported_history.png"); plt.close(fig)
 
 
 class DemoPlant:
@@ -252,9 +196,14 @@ def capture_fuxa_screens():
         open_view("Overview")
         plant.wait_until(660.0)
         save("e4_fuxa_overview_screen.png")
-        open_view("Operation%20%26%20Config")
+        open_view("Operation")
         time.sleep(8)
         save("e4_fuxa_operation_screen.png")
+
+        open_view("Overview")
+        plant.wait_until(840.2)
+        time.sleep(6)
+        save("e4_fuxa_wind_screen.png")
 
         plant.wait_until(990.0)
         open_view("Trends")
@@ -287,5 +236,6 @@ def capture_fuxa_screens():
 if __name__ == "__main__":
     make_architecture_and_plc_photo()
     make_scada_csv_photo()
-    capture_fuxa_screens()
+    if "--figures-only" not in sys.argv:
+        capture_fuxa_screens()
     print("Generated all docs/evidence/ PNGs!")

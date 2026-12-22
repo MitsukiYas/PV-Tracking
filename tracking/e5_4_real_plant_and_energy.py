@@ -23,17 +23,16 @@ import sys
 import numpy as np
 import pandas as pd
 import pvlib
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from tracking.plot_style import ASH, BASALT, HAIR, INDIGO, INDIGO_SOFT, OCHRE, OCHRE_SOFT, degrees, heading, hours, panel, plt
 from tracking.solar_position import SiteConfig
 from tracking.target_angle import (
     compute_true_tracking_angle,
     compute_backtracking_angle,
+    compute_ideal_angle_unclamped,
     compute_shaded_fraction,
 )
 
@@ -158,70 +157,47 @@ def analyze_pvdaq_sr_co() -> dict:
     our_bt_8 = np.where(elev8 > 0.0, our_bt_8, 0.0)
 
     # --- Plot E5.4 Figure 1: PVDAQ SR_CO 11-Day Comparison ---
-    fig, axes = plt.subplots(2, 2, figsize=(15.2, 8.8), dpi=150)
-
-    # Panel 1: 11-day overview
-    ax = axes[0, 0]
-    ax.plot(med_angle.index, med_angle.values, "#1f77b4", lw=1.2, label="SR_CO Median (220 healthy rows)")
-    ax.plot(tr.index, tr[stuck_cols[0]].values, "#dc2626", lw=1.1, ls="--", label=f"Faulted Row ({stuck_cols[0].split('_')[1]}, stuck 0°)")
-    ax2 = ax.twinx()
-    ax2.fill_between(poa.index, 0, np.clip(poa.values, 0, None), color="#f59e0b", alpha=0.18)
-    ax2.set_ylabel("POA Irradiance [W/m²]", color="#b45309")
-    ax.set_ylabel("Tracker Angle [°]"); ax.set_ylim(-68, 68); ax.grid(True, alpha=0.3)
-    ax.set_title("PVDAQ SR_CO (ID 9068, Kersey CO): 11-Day Real Telemetry (Jan 2024)")
-    ax.legend(loc="upper left", fontsize=8)
-    plt.setp(ax.get_xticklabels(), rotation=25, ha="right", fontsize=8)
-
-    # Panel 2: Clear day 2024-01-02 — Real SR_CO vs Our True Tracking & Backtracking
-    ax = axes[0, 1]
+    fig = plt.figure(figsize=(15, 9.6))
+    heading(fig, "The sun position, checked against a real plant",
+            f"SR_CO in Kersey, Colorado: {len(tr.columns) - len(stuck_cols)} working rows, January 2024. Its tracker clock was corrected by 1 hour. The plant does not backtrack.")
+    gs = fig.add_gridspec(2, 2, height_ratios=[1.35, 1], left=0.05, right=0.985, top=0.835, bottom=0.07, wspace=0.17, hspace=0.42)
     hrs = (sl.index - sl.index[0]).total_seconds() / 3600.0
     d02_mae = [d["midday_mae_utc8_deg"] for d in daily_summary if d["date"] == "2024-01-02"][0]
-    ax.plot(hrs, sl.values, "k-", lw=2.2, label="SR_CO Measured Median (Real Plant)")
-    ax.plot(hrs, our_true_8, "#1f77b4", ls="--", lw=1.6, label=f"Our True Tracking (±60°, UTC-8 MAE={d02_mae:.2f}°)")
-    ax.plot(hrs, our_bt_8, "#16a34a", ls="-.", lw=1.6, label="Our Flat Backtracking (GCR=0.35, not used at SR_CO)")
-    ax.axhline(night_stow_deg, color="#64748b", ls=":", lw=1.0, label=f"SR_CO Night/Snow Stow (+{night_stow_deg:.1f}°)")
-    ax.set_xlim(5.0, 18.0); ax.set_ylim(-66, 66); ax.grid(True, alpha=0.3)
-    ax.set_xlabel("Logger Time [h]"); ax.set_ylabel("Tracker Angle [°]")
-    ax.set_title("Clear Day (2024-01-02): Real Plant vs. Tracking Models (Midday True Tracking Only)")
-    ax.legend(loc="lower right", fontsize=7.8)
 
-    # Panel 3: Full 11-Day Midday MAE Bar Chart (UTC-8 aligned vs UTC-7)
-    ax = axes[1, 0]
-    d_labels = [d["date"][5:] for d in daily_summary]
-    raw7 = [d["midday_mae_utc7_deg"] for d in daily_summary]
+    ax = fig.add_subplot(gs[0, 0])
+    ax.plot(hrs, sl.values, color=BASALT, lw=5, alpha=0.30, label="Real plant, median row")
+    ax.plot(hrs, our_true_8, color=INDIGO, lw=2, label="This project, facing the sun")
+    ax.plot(hrs, our_bt_8, color=OCHRE, lw=1.6, label="This project, with backtracking (not used there)")
+    ax.axvspan(9.0, 13.25, color=INDIGO_SOFT, alpha=0.45, lw=0, zorder=0)
+    ax.annotate(f"compared here:\n{d02_mae:.2f}° of difference", (9.1, 57), fontsize=10.5, va="top")
+    hours(ax, 6, 18, 2); degrees(ax); ax.legend(loc="lower right"); panel(ax, "A clear day, 2 January", "angle of the row against the hour of the logger")
+
+    ax = fig.add_subplot(gs[0, 1])
     maes8 = [d["midday_mae_utc8_deg"] for d in daily_summary]
-    cols_b = ["#dc2626" if d["date"] == "2024-01-03" else "#2563eb" for d in daily_summary]
-    bars = ax.bar(range(len(d_labels)), maes8, color=cols_b, width=0.6)
-    for b, v in zip(bars, maes8):
-        ax.text(b.get_x() + b.get_width() / 2, v + 0.04, f"{v:.2f}°", ha="center", fontsize=7.8, fontweight="bold")
-    ax.set_xticks(range(len(d_labels))); ax.set_xticklabels(d_labels, rotation=25, fontsize=8)
-    ax.set_ylim(0, max(maes8) * 1.25); ax.grid(True, axis="y", alpha=0.3)
-    ax.set_ylabel("Midday MAE (09:00–13:15, UTC-8) [°]")
-    ax.set_title(f"11-Day Midday MAE: 10 Days = {min(nom_maes):.2f}–{max(nom_maes):.2f}° (Raw UTC-7 = {min(raw7):.1f}–{max(raw7):.1f}°)")
-    ax.annotate("2024-01-03: 15-min midday excursion\nto +20° (12:30–12:45, Δmax=23°)",
-                xy=(2, 1.80), xytext=(4.2, 1.65),
-                arrowprops=dict(arrowstyle="->", color="#b91c1c", lw=1.2), fontsize=8, fontweight="bold", color="#991b1b")
+    y = np.arange(len(maes8))[::-1]
+    odd = [d["date"] == "2024-01-03" for d in daily_summary]
+    ax.hlines(y, 0, maes8, color=[OCHRE if o else INDIGO for o in odd], lw=2)
+    ax.scatter(maes8, y, s=62, color=[OCHRE if o else INDIGO for o in odd], zorder=3)
+    for yy, v in zip(y, maes8):
+        ax.annotate(f"{v:.2f}°", (v, yy), (9, 0), textcoords="offset points", va="center", fontsize=10.5)
+    ax.annotate("for 15 minutes the plant left the sun\nand turned to +20°", (1.80, y[2]), (0, -14), textcoords="offset points", ha="right", va="top", fontsize=10.5, color=ASH)
+    ax.set_yticks(y, [f"{int(d['date'][8:])} January" for d in daily_summary]); ax.grid(False); ax.set_xticks([]); ax.set_xlim(0, 2.1)
+    panel(ax, "Average difference at midday", f"without the clock correction: {min(d['midday_mae_utc7_deg'] for d in daily_summary):.1f}° to {max(d['midday_mae_utc7_deg'] for d in daily_summary):.1f}°")
 
-    # Panel 4: Anomalous Winter Day (2024-01-09 delayed un-stow)
-    ax = axes[1, 1]
+    ax = fig.add_subplot(gs[1, 0])
+    ax.plot(med_angle.index, med_angle.values, color=INDIGO, lw=1.2, label="Median row")
+    ax.plot(tr.index, tr[stuck_cols[0]].values, color=OCHRE, lw=1.6, label="A broken row, always at 0°")
+    degrees(ax); ax.set_xticks(pd.date_range("2024-01-01", "2024-01-11", freq="2D", tz=med_angle.index.tz), [f"{d} Jan" for d in range(1, 12, 2)])
+    ax.legend(loc="upper right", bbox_to_anchor=(1.0, 1.21), ncol=2); panel(ax, "Eleven days")
+
+    ax = fig.add_subplot(gs[1, 1])
     d09 = med_angle.loc["2024-01-09 00:00":"2024-01-09 23:55"]
-    d09_q25 = q25_angle.loc[d09.index]
-    d09_q75 = q75_angle.loc[d09.index]
     d09_hrs = (d09.index - d09.index[0]).total_seconds() / 3600.0
-    d09_t = tamb.loc[d09.index]
-    ax.plot(hrs, sl.values, "#94a3b8", ls="--", lw=1.4, label="Normal Day (2024-01-02)")
-    ax.plot(d09_hrs, d09.values, "#d97706", lw=2.0, label=f"2024-01-09 Staggered Un-Stow (T_min={d09_t.min():.1f}°C)")
-    ax.fill_between(d09_hrs, d09_q25.values, d09_q75.values, color="#d97706", alpha=0.25, label=f"Fleet IQR (median={iqr_med:.2f}°)")
-    ax.annotate("Upper quartile (>25% of fleet)\nheld at +30° until 07:55 (-17.3°C)", xy=(7.5, 26.5), xytext=(8.6, 44),
-                arrowprops=dict(arrowstyle="->", color="#b45309", lw=1.3), fontsize=8.3, fontweight="bold", color="#92400e")
-    ax.set_xlim(5.0, 18.0); ax.set_ylim(-66, 66); ax.grid(True, alpha=0.3)
-    ax.set_xlabel("Logger Time [h]"); ax.set_ylabel("Tracker Angle [°]")
-    ax.set_title("Real-World Anomaly (2024-01-09): Delayed Morning Un-Stow & Fleet Spread")
-    ax.legend(loc="lower right", fontsize=8)
-
-    fig.tight_layout()
-    fig.savefig(FIG_DIR / "e5_4_pvdaq_sr_co_comparison.png", dpi=150)
-    plt.close(fig)
+    ax.fill_between(d09_hrs, q25_angle.loc[d09.index].values, q75_angle.loc[d09.index].values, color=OCHRE_SOFT, lw=0, label="Middle half of the rows")
+    ax.plot(d09_hrs, d09.values, color=BASALT, lw=1.8, label="Median row")
+    ax.annotate(f"more than a quarter\nof the rows stayed\nat +30° until 07:55, at {tamb.loc[d09.index].min():.0f} °C".replace("-", "−"), (8.15, 3), fontsize=10.5)
+    hours(ax, 6, 18, 2); degrees(ax); ax.legend(loc="lower right"); panel(ax, "A cold morning, 9 January")
+    fig.savefig(FIG_DIR / "e5_4_pvdaq_sr_co_comparison.png"); plt.close(fig)
 
     return {
         "system_id": 9068,
@@ -356,7 +332,8 @@ def analyze_arequipa_annual_energy() -> dict:
             sh_frac = compute_shaded_fraction(
                 theta_arr, zen, az, width_m=2.28, pitch_m=5.70, cross_axis_tilt=slope, axis_azimuth=180.0
             )
-            f_shade = np.where(is_day, sh_frac, 0.0)
+            # Only with the sun over the plane of the ground: before that, the hillside itself blocks the direct light
+            f_shade = np.where(is_day & (np.abs(compute_ideal_angle_unclamped(zen, az) - slope) < 89.0), sh_frac, 0.0)
         else:
             f_shade = np.zeros_like(poa_direct)
 
@@ -439,52 +416,35 @@ def analyze_arequipa_annual_energy() -> dict:
     net_gain_vs_fixed_kWh = r_slope_bt["row_15_4kWp_halfcut_kWh"] - r_fixed["row_15_4kWp_halfcut_kWh"] - annual_own_kWh
 
     # --- Plot E5.4 Figure 2: Annual Energy Yield & Electrical Shading Sensitivity ---
-    fig, axes = plt.subplots(1, 2, figsize=(14.8, 5.8), dpi=150)
+    fig, axes = plt.subplots(1, 2, figsize=(15, 5.9), gridspec_kw={"width_ratios": [1.45, 1]})
+    heading(fig, "What the slope-aware formula is worth in a year",
+            f"Hypothetical site: Arequipa climate, 10° slope. The motor and the controller use {annual_own_kWh:.0f} kWh a year per row, {100 * annual_own_kWh / r_slope_bt['row_15_4kWp_halfcut_kWh']:.2f}% of its energy.")
+    ax = axes[0]
+    names = ["Fixed structure, 16° to the North", "Facing the sun, no backtracking", "Flat-ground formula", "Slope-aware formula"]
+    y = np.arange(4)[::-1]
+    values = [cfg["yield_halfcut_portrait_kWh_kWp"] for cfg in (r_fixed, r_true, r_flat_bt, r_slope_bt)]
+    ax.barh(y, values, height=0.42, color=["#8C939B", "#8C939B", OCHRE, INDIGO])
+    for yy, v, name, cfg in zip(y, values, names, (r_fixed, r_true, r_flat_bt, r_slope_bt)):
+        ax.annotate(name, (0, yy), (0, 17), textcoords="offset points", fontsize=11.5)
+        gain = "" if cfg is r_fixed else f"   +{100 * (v / values[0] - 1):.1f}%"
+        ax.annotate(f"{v:,.0f}{gain}", (v, yy), (8, 0), textcoords="offset points", va="center", fontsize=12)
+        ax.annotate(f"{cfg['shaded_hours_yr']:,} h of shade", (0, yy), (8, 0), textcoords="offset points", va="center", fontsize=10.5, color="white")
+    ax.set_xlim(0, 2850); ax.set_ylim(-0.45, 3.75); ax.grid(False); ax.set_yticks([]); ax.set_xticks([]); ax.spines["bottom"].set_visible(False)
+    panel(ax, "Energy in a year, kWh per kWp", "half-cut modules in portrait; percentages against the fixed structure")
 
-    cfgs = [r_fixed, r_true, r_flat_bt, r_slope_bt]
-    labels = ["Fixed Tilt\n(16° N)", "True Tracking\n(No BT)", "Flat BT on\n+10° Slope", "Sloped BT\n(+10°, Ours)"]
-    x = np.arange(len(cfgs))
-    w = 0.36
-    axes[0].bar(x - w / 2, [c["yield_geom_kWh_kWp"] for c in cfgs], width=w, color="#93c5fd", edgecolor="#1d4ed8", label="Proportional Geometric Shading")
-    b2 = axes[0].bar(x + w / 2, [c["yield_halfcut_portrait_kWh_kWp"] for c in cfgs], width=w,
-                     color=["#64748b", "#ef4444", "#f59e0b", "#16a34a"], edgecolor="#0f172a", label="Half-Cut 1P Portrait Shading (Primary)")
-    for bar in b2:
-        h = bar.get_height()
-        axes[0].text(bar.get_x() + bar.get_width() / 2, h + 30, f"{h:.0f}", ha="center", fontsize=9, fontweight="bold")
-    axes[0].set_xticks(x); axes[0].set_xticklabels(labels)
-    axes[0].set_ylabel("Annual AC Yield [kWh / kWp / yr]")
-    axes[0].set_ylim(0, max(c["yield_geom_kWh_kWp"] for c in cfgs) * 1.18)
-    axes[0].grid(True, axis="y", alpha=0.3)
-    axes[0].set_title(
-        f"Hypothetical +10° Sloped Site (Yura/Arequipa Climate, GCR=0.40)\n"
-        f"Sloped BT: +{gain_vs_fixed_pct:.1f}% vs Fixed · +{shading_sensitivity['halfcut_portrait_primary_pct']:.1f}% vs Flat BT (Half-Cut 1P)"
-    )
-    axes[0].legend(fontsize=8.3, loc="lower right")
-
-    # Right panel: Shading-model sensitivity bar chart (Sloped BT gain over Flat BT)
-    m_names = ["Proportional\n(Geometric)", "Landscape\n(1/3 Strings)", "Half-Cut 1P\nPortrait (Primary)", "Full-Cell 1P\nPortrait"]
-    m_vals = [
-        shading_sensitivity["proportional_geom_pct"],
-        shading_sensitivity["landscape_thirds_pct"],
-        shading_sensitivity["halfcut_portrait_primary_pct"],
-        shading_sensitivity["fullcell_portrait_pct"],
-    ]
-    m_cols = ["#94a3b8", "#60a5fa", "#16a34a", "#f59e0b"]
-    bars_s = axes[1].bar(range(4), m_vals, width=0.52, color=m_cols, edgecolor="#0f172a")
-    for b, v in zip(bars_s, m_vals):
-        axes[1].text(b.get_x() + b.get_width() / 2, v + 0.22, f"+{v:.2f}%", ha="center", fontsize=9.5, fontweight="bold")
-    axes[1].set_xticks(range(4)); axes[1].set_xticklabels(m_names, fontsize=8.5)
-    axes[1].set_ylabel("Sloped BT Gain Over Flat BT [%]")
-    axes[1].set_ylim(0, max(m_vals) * 1.22)
-    axes[1].grid(True, axis="y", alpha=0.3)
-    axes[1].set_title(
-        f"Sensitivity to Direct-Beam Shading Model ({r_flat_bt['shaded_hours_yr']} Shaded h/yr on Flat BT)\n"
-        f"Gain vs Fixed Tilt = +{gain_vs_fixed_pct:.1f}% (invariant) · Motor + controller = {annual_own_kWh:.1f} kWh/yr ({100*annual_own_kWh/r_slope_bt['row_15_4kWp_halfcut_kWh']:.2f}%)"
-    )
-
-    fig.tight_layout()
-    fig.savefig(FIG_DIR / "e5_4_arequipa_energy_gain.png", dpi=150)
-    plt.close(fig)
+    ax = axes[1]
+    sens = [("Loss proportional to the shade", "proportional_geom_pct"), ("Landscape, by thirds", "landscape_thirds_pct"),
+            ("Portrait, half-cut (the one used)", "halfcut_portrait_primary_pct"), ("Portrait, full cells", "fullcell_portrait_pct")]
+    for yy, (name, key) in zip(y, sens):
+        v, main = shading_sensitivity[key], key == "halfcut_portrait_primary_pct"
+        ax.plot([0, v], [yy, yy], color=INDIGO if main else "#8C939B", lw=2)
+        ax.plot([v], [yy], "o", ms=9, color=INDIGO if main else "#8C939B")
+        ax.annotate(name, (0, yy), (0, 13), textcoords="offset points", fontsize=11.5)
+        ax.annotate(f"+{v:.1f}%", (v, yy), (10, 0), textcoords="offset points", va="center", fontsize=12)
+    ax.axvline(0, color=HAIR, lw=1); ax.set_xlim(0, 9); ax.set_ylim(-0.45, 3.75); ax.grid(False); ax.set_yticks([]); ax.set_xticks([]); ax.spines["bottom"].set_visible(False)
+    panel(ax, "Gain over the flat-ground formula", "it depends on how the module loses power with shade")
+    fig.subplots_adjust(left=0.045, right=0.985, top=0.72, bottom=0.04, wspace=0.10)
+    fig.savefig(FIG_DIR / "e5_4_arequipa_energy_gain.png"); plt.close(fig)
 
     return {
         "site_note": "Hypothetical +10.0 deg West-down sloped site using Yura/Arequipa climate (-16.268, -71.686, 2530 m)",

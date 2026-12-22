@@ -4,6 +4,10 @@ Control system for a single-axis solar tracker on sloped ground: the sun-trackin
 
 **Everything here is simulation (software-in-the-loop). No hardware was built.** The controller electronics exist only as a [written specification](electronics/e6_1_electronics_spec.md).
 
+![The usual formula shades the rows on a hillside; the slope-aware one does not](tracking/figures/e1_4_sloped_ground_comparison.png)
+
+**[Results page](docs/index.html)**, with an interactive section of the hillside: download the repository and open it in a browser, because GitHub shows only its code.
+
 ![SCADA overview during a simulated day](docs/evidence/e4_fuxa_overview_screen.png)
 
 ## The problem
@@ -16,7 +20,7 @@ The site is hypothetical: the climate of Yura (Arequipa, Peru) with an assumed 1
 
 | Result | Value | Source |
 |---|---|---|
-| Shade between rows with the ideal angle, slope-aware vs flat backtracking | 0 vs 667 hours per year | [energy analysis](docs/real_plant_comparison.md) |
+| Shade between rows with the ideal angle, slope-aware vs flat backtracking | 0 vs 507 hours per year | [energy analysis](docs/real_plant_comparison.md) |
 | Annual energy vs a fixed structure, net of its own consumption | +19.3% (+16.4% with another way of estimating the direct light) | [energy analysis](docs/real_plant_comparison.md) |
 | Annual energy vs flat backtracking | +3.9% (+1.4% to +7.3%, depending on the shading model) | [energy analysis](docs/real_plant_comparison.md) |
 | Tracking error over 24 h, after the sunrise move (5 runs on 4 dates) | 0.53° RMS (limit 1.0°) | [normal tests](tests/normal_tests.md) |

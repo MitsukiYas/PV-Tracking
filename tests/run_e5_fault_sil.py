@@ -17,10 +17,8 @@ import subprocess
 import sys
 import time
 
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
 import requests
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -28,6 +26,7 @@ sys.path[:0] = [str(ROOT / "tests"), str(ROOT)]
 
 import plc_pool
 from scada.export_scada_csv import export_daq_csv
+from tracking.plot_style import ASH, BASALT, FAULT, INDIGO, INDIGO_SOFT, OCHRE, degrees, heading, limit, panel, plt
 from sil_loop import SCAN_S, Loop, Plc, _i16, at_rest, clean_start
 
 FUXA_URL = "http://127.0.0.1:8081"
@@ -479,51 +478,60 @@ def scada_record(start_ms: int) -> dict:
     return res
 
 
-def plot(res: dict, traces: dict) -> None:
-    fig, axes = plt.subplots(2, 3, figsize=(20.5, 9.0), dpi=140)
-    ax, tr = axes[0, 0], traces["ft01"]
-    ax.plot(tr["t"], tr["theta"], "#1f77b4", lw=2, label="Tracker angle [°]"); ax.set_ylim(-5, 60); ax.set_ylabel("Angle [°]"); ax.grid(alpha=0.3)
-    ax2 = ax.twinx(); ax2.plot(tr["t"], tr["wind"], "#dc2626", lw=1, ls="--", label="Wind [m/s]")
-    ax2.plot(tr["t"], [5 * s for s in tr["state"]], "#16a34a", lw=1.3, drawstyle="steps-post", label="PLC state (×5)"); ax2.set_ylim(0, 26)
-    ax.set_title(f"FT-01: stow from 55° in {res['ft01']['opposing_stow_time_s']} s, changing wind, 600 s wait")
-    ax.legend(loc="upper right", fontsize=8); ax2.legend(loc="center right", fontsize=8); ax.set_xlabel("Simulated time [s]")
-    for ax, key, title in ((axes[0, 1], "ft02", f"FT-02: blocked motor, fault in {res['ft02']['trip_s']} s"),
-                           (axes[1, 0], "ft08", f"FT-08: jam during a wind stow, fault in {res['ft08']['fault_after_jam_s']} s")):
-        tr = traces[key]
-        ax.plot(tr["t"], tr["current"], "#dc2626", lw=2, label="Motor current [A]"); ax.axhline(12.75, color="#f59e0b", ls=":", label="Limit 12.75 A")
-        ax.set_ylim(-1, 18); ax.set_ylabel("Current [A]"); ax.grid(alpha=0.3); ax.set_xlabel("Simulated time [s]"); ax.set_title(title)
-        ax2 = ax.twinx(); ax2.plot(tr["t"], tr["cmd"], "#1f77b4", ls="--", drawstyle="steps-post", label="Motor command")
-        ax2.plot(tr["t"], tr["state"], "#16a34a", drawstyle="steps-post", label="PLC state"); ax2.set_ylim(-1.5, 6)
-        ax.legend(loc="upper left", fontsize=8); ax2.legend(loc="center right", fontsize=8)
-    ax, tr = axes[0, 2], traces["ft09"]
-    ax.plot(tr["t"], tr["theta"], "#1f77b4", lw=2, label="Tracker angle [°]"); ax.axhline(60, color="#dc2626", ls=":", label="Limit switch")
-    ax.axhline(55, color="#64748b", ls=":", label="Software limit"); ax.set_ylim(54, 61); ax.grid(alpha=0.3); ax.legend(loc="lower left", fontsize=8)
-    ax.set_title("FT-09: leaving the West switch at 30% drive"); ax.set_xlabel("Simulated time since the command [s]"); ax.set_ylabel("Angle [°]")
-    gs = axes[1, 1].get_gridspec(); axes[1, 1].remove(); axes[1, 2].remove()
-    ax = fig.add_subplot(gs[1, 1:])
-    f3, f7, f10 = res["ft03"], res["ft07"], res["ft10"]
-    lines = [("FT-01 wind", f"stow {res['ft01']['opposing_stow_time_s']} s, wait {res['ft01']['wait_exit_s']} s"),
-             ("FT-02 motor jam", f"fault in {res['ft02']['trip_s']} s, again {res['ft02']['second_trip_s_after_reset']} s after a reset with the jam"),
-             ("FT-03 sensors", f"frozen {f3['frozen_s']} s, blocked row {f3['blocked_row_noisy_sensor_s']} s, out of range {f3['incl_out_of_range_s']} / {f3['wind_out_of_range_s']} s"),
-             ("FT-04 limit switch", f"motor off in {res['ft04']['response_worst_ms']} ms at worst, 10 trials"),
-             ("FT-05 communication", f"fault in {res['ft05']['plant_heartbeat_fault_s']} s; stow without SCADA in {res['ft05']['stow_time_s']} s"),
-             ("FT-06 bad orders", "+70° and manual mode in wind rejected"),
-             ("FT-07 PLC restart", f"check of {f7['healthy']['start_check_s']} s; stays stopped with a fault; stowed at 13 m/s"),
-             ("FT-08 wind and jam", f"fault takes over in {res['ft08']['fault_after_jam_s']} s"),
-             ("FT-09 limit escape", f"stops at {res['ft09']['west']['end_deg']}° / {res['ft09']['east']['end_deg']}°"),
-             ("FT-10 wind entry", f"after {f10['sustained_entry_s']} s; frozen anemometer detected in {f10['frozen_sensor_s']:.0f} s"),
-             ("SCADA record", f"{res['scada_record']['alarm_records']} alarms, all 10 types")]
-    keys = [f"ft{i:02d}" for i in range(1, 11)] + ["scada_record"]
-    for i, (k, (name, note)) in enumerate(zip(keys, lines)):
-        ok = res[k]["passed"]
-        ax.barh(i, 100, color="#15803d" if ok else "#b91c1c", height=0.7)
-        ax.text(1.5, i, f"{'PASS' if ok else 'FAIL'}  |  {note}", va="center", color="white", fontsize=9.5, fontweight="bold")
-    ax.set_yticks(range(len(lines))); ax.set_yticklabels([n for n, _ in lines]); ax.invert_yaxis(); ax.set_xticks([]); ax.set_xlim(0, 100)
-    ax.set_title(f"{sum(res[k]['passed'] for k in keys)} of {len(keys)} pass")
-    fig.tight_layout(); fig.savefig(ROOT / "tests" / "figures" / "e5_fault_tests.png"); plt.close(fig)
+def plot(res: dict) -> None:
+    """Drawn only from the two saved files: the results and the record exported from the SCADA."""
+    fig = plt.figure(figsize=(15, 9.8))
+    tests = [k for k in res if k.startswith("ft")]
+    heading(fig, f"{sum(res[k]['passed'] for k in tests)} of {len(tests)} fault tests passed",
+            "Each fault was injected into the simulated tracker while the PLC was in control.")
+    gs = fig.add_gridspec(4, 2, width_ratios=[1, 1.12], left=0.045, right=0.985, top=0.84, bottom=0.065, wspace=0.13, hspace=0.75)
+
+    ax = fig.add_subplot(gs[:, 0])
+    f3 = res["ft03"]
+    rows = [("Limit switch pressed: motor off", res["ft04"]["response_worst_ms"] / 1000, 0.2, "ms", "worst of 10 trials"),
+            ("Blocked motor: fault", res["ft02"]["trip_s"], 2.5, "s", "2 s of overcurrent, plus 0.5 s to stop"),
+            ("Tracker stops communicating: fault", res["ft05"]["plant_heartbeat_fault_s"], 3.5, "s", "3 s of silence, plus 0.5 s to stop"),
+            ("Frozen inclinometer or blocked row: fault", max(f3["frozen_s"], f3["blocked_row_noisy_sensor_s"]), 5.5, "s", "5 s without movement, plus 0.5 s to stop"),
+            ("19 m/s wind: from 55° to rest", res["ft01"]["opposing_stow_time_s"], 130.0, "s", "the requirement is for 18 m/s")]
+    y = np.arange(len(rows))[::-1] * 1.0
+    for yy, (name, v, top, unit, note) in zip(y, rows):
+        k = 1000 if unit == "ms" else 1
+        ax.barh(yy, 1, height=0.13, color=INDIGO_SOFT); ax.barh(yy, v / top, height=0.13, color=INDIGO)
+        ax.annotate(name, (0, yy), (0, 27), textcoords="offset points", fontsize=12.5)
+        ax.annotate(note, (0, yy), (0, 12), textcoords="offset points", fontsize=10.5, color=ASH)
+        ax.annotate(f"{v * k:.4g} {unit}", (v / top, yy), (0, -11), textcoords="offset points", ha="center", va="top", fontsize=11.5)
+        ax.annotate(f"allowed {top * k:g} {unit}", (1, yy), (0, 12), textcoords="offset points", ha="right", fontsize=10.5, color=ASH)
+    ax.set_xlim(0, 1); ax.set_ylim(-0.45, 4.55); ax.axis("off")
+    panel(ax, "Time to react, against the time allowed", "each bar has its own scale")
+
+    trend = pd.read_csv(ROOT / "scada" / "exports" / "scada_trends.csv", parse_dates=["dt"])
+    alarms = pd.read_csv(ROOT / "scada" / "exports" / "scada_alarms_history.csv")
+    t = (trend["dt"] - trend["dt"].iloc[0]).dt.total_seconds() / 60.0
+    silent = t.diff().shift(-1) > 0.15  # no record: the SCADA was stopped on purpose. Leave a gap
+    gap = lambda column: trend[column].mask(silent)
+    clock = lambda axis, last: (axis.set_xlim(0, t.max()), axis.set_xticks(range(0, int(t.max()) + 1), [f"{m} min" for m in range(0, int(t.max()) + 1)] if last else []))
+    ax = fig.add_subplot(gs[0, 1]); ax.plot(t, gap("t_plc_target"), color=BASALT, lw=1.2, label="Target"); ax.plot(t, gap("t_plc_incl_filt"), color=INDIGO, lw=1.8, label="Row")
+    degrees(ax); clock(ax, False); ax.legend(loc="upper right", bbox_to_anchor=(1.0, 1.42), ncol=2)
+    panel(ax, "What the SCADA recorded during the tests", "angle of the row; the gaps are the SCADA stopped on purpose")
+    ax = fig.add_subplot(gs[1, 1]); ax.plot(t, gap("t_plant_wind").clip(upper=30), color=OCHRE, lw=1.6)
+    ax.set_ylim(0, 30); ax.set_yticks([0, 14, 30], ["0", "14", "30"]); clock(ax, False); panel(ax, "Wind, m/s", "")
+    ax.annotate("broken sensor, reads 100", (0.98, 26), (-8, 0), textcoords="offset points", ha="right", fontsize=10, color=ASH)
+    ax = fig.add_subplot(gs[2, 1]); ax.plot(t, gap("t_plant_curr"), color=INDIGO, lw=1.6)
+    ax.set_ylim(0, 18); ax.set_yticks([0, 8, 16]); limit(ax, 12.75, "trips above 12.75 A"); clock(ax, False); panel(ax, "Motor current, A", "")
+    ax = fig.add_subplot(gs[3, 1]); names = ["starting", "night", "tracking", "wind", "manual", "fault"]
+    state = trend["t_plc_state"].to_numpy().astype(int); edge = np.append(t.to_numpy(), t.max())
+    for a, b, k, off in zip(edge[:-1], edge[1:], state, silent):
+        if off:
+            continue
+        ax.plot([a, b], [k, k], color=FAULT if k == 5 else OCHRE if k == 3 else INDIGO, lw=5, solid_capstyle="butt")
+    ax.set_yticks(range(6), names); ax.set_ylim(-0.6, 5.6); clock(ax, True); panel(ax, f"State of the PLC. {len(alarms)} alarms recorded, of all 10 types", "")
+    fig.savefig(ROOT / "tests" / "figures" / "e5_fault_tests.png"); plt.close(fig)
 
 
 def main() -> None:
+    if "--plot-only" in sys.argv:
+        plot(json.loads((ROOT / "tests" / "e5_fault_results.json").read_text(encoding="utf-8")))
+        return
     plc_pool.up((11, 12, 13))
     plc = Plc()
     wait_fuxa(plc)
@@ -554,11 +562,12 @@ def main() -> None:
         plc_pool.down((11, 12, 13))
     clean_start(plc)
     plc.close()
-    traces = {k: res[k].pop("trace") for k in ("ft01", "ft02", "ft08", "ft09")}
+    for k in ("ft01", "ft02", "ft08", "ft09"):
+        res[k].pop("trace")
     res = {k: res[k] for k in sorted(res)}
     res["all_passed"] = all(v["passed"] for v in res.values())
     (ROOT / "tests" / "e5_fault_results.json").write_text(json.dumps(res, indent=2), encoding="utf-8")
-    plot(res, traces)
+    plot(res)
     print("ALL PASSED" if res["all_passed"] else "FAILED: " + ", ".join(k for k, v in res.items() if isinstance(v, dict) and not v["passed"]))
     sys.exit(0 if res["all_passed"] else 1)
 

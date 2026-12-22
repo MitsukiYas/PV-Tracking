@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 import numpy as np
 import pandas as pd
 import pvlib
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 
+from tracking.plot_style import ASH, BASALT, FAULT, HAIR, INDIGO, INDIGO_SOFT, OCHRE, OCHRE_SOFT, TEAL, degrees, heading, hillside, hours, limit, name_line, panel, plt
 from tracking.solar_position import (
     DEFAULT_SITE,
     REPRESENTATIVE_DAYS,
@@ -19,9 +18,9 @@ from tracking.solar_position import (
 )
 from tracking.target_angle import (
     DEFAULT_TRACKER,
-    _sun_to_tracker_frame,
     build_plc_lookup_tables,
     compute_backtracking_angle,
+    compute_ideal_angle_unclamped,
     compute_shaded_fraction,
     compute_true_tracking_angle,
 )
@@ -30,358 +29,132 @@ ROOT = Path(__file__).resolve().parent.parent
 FIG_DIR = ROOT / "tracking" / "figures"
 FIG_DIR.mkdir(parents=True, exist_ok=True)
 
-DAY_LABELS = {
-    "mar_equinox": "Mar 20 (Equinox)",
-    "jun_solstice": "Jun 21 (Winter Solstice, S. Hem.)",
-    "sep_equinox": "Sep 22 (Equinox)",
-    "dec_solstice": "Dec 21 (Summer Solstice, S. Hem.)",
-}
-DAY_COLORS = {
-    "mar_equinox": "#1f77b4",
-    "jun_solstice": "#2ca02c",
-    "sep_equinox": "#ff7f0e",
-    "dec_solstice": "#d62728",
-}
+DAY_LABELS = {"mar_equinox": "20 March", "jun_solstice": "21 June", "sep_equinox": "22 September", "dec_solstice": "21 December"}
 
 
-def _draw_row_cross_section(
-    ax,
-    theta_deg: float,
-    apparent_zenith: float,
-    azimuth: float,
-    cross_axis_tilt: float,
-    title: str,
-    width_m: float = 2.28,
-    pitch_m: float = 5.70,
-):
-    """Draw 3 adjacent rows in the cross-axis (West x_t, Up z_t) plane with sun rays."""
-    beta = np.deg2rad(cross_axis_tilt)
-    th = np.deg2rad(theta_deg)
-    tx, tz = np.cos(th), -np.sin(th)
-    half_w = 0.5 * width_m
-
-    # Ground line across x in [-8, +8]
-    gx = np.linspace(-8.0, 8.0, 50)
-    gz = -gx * np.tan(beta) - 1.5
-    ax.fill_between(gx, gz - 2.0, gz, color="#e8dfd1", alpha=0.8)
-    ax.plot(gx, gz, color="#8c6d46", lw=1.8, label=f"Ground (slope {cross_axis_tilt:+.0f}°)")
-
-    # Three rows: East (-1), Center (0), West (+1)
-    row_centers = [(-pitch_m, pitch_m * np.tan(beta)), (0.0, 0.0), (pitch_m, -pitch_m * np.tan(beta))]
-    for idx, (cx, cz) in enumerate(row_centers):
-        # Post to ground
-        g_z = -cx * np.tan(beta) - 1.5
-        ax.plot([cx, cx], [g_z, cz], color="#555555", lw=2.5)
-        # Module chord
-        x1, z1 = cx - half_w * tx, cz - half_w * tz
-        x2, z2 = cx + half_w * tx, cz + half_w * tz
-        color = "#1f77b4" if idx == 1 else "#4c78a8"
-        ax.plot([x1, x2], [z1, z2], color=color, lw=4.5, solid_capstyle="butt")
-        ax.plot(cx, cz, "ko", ms=4)
-
-    # Sun ray from obstructing row's upper edge
-    x_t, _, z_t = _sun_to_tracker_frame(
-        np.array([apparent_zenith]), np.array([azimuth]), axis_tilt=0.0, axis_azimuth=180.0
-    )
-    dx, dz = float(x_t[0]), float(z_t[0])
-    norm = np.hypot(dx, dz)
-    dx, dz = dx / norm, dz / norm
-
-    # Pick sunward neighbor (morning dx < 0 -> East row at -P; afternoon dx > 0 -> West row at +P)
-    cx_obs, cz_obs = row_centers[0] if dx < 0 else row_centers[2]
-    p1 = (cx_obs - half_w * tx, cz_obs - half_w * tz)
-    p2 = (cx_obs + half_w * tx, cz_obs + half_w * tz)
-    # Leading upper edge casting the shadow toward center row
-    p_top = p1 if p1[1] > p2[1] else p2
-
-    # Draw shadow ray along (-dx, -dz)
-    ray_len = 9.0
-    ax.plot(
-        [p_top[0] + 1.5 * dx, p_top[0] - ray_len * dx],
-        [p_top[1] + 1.5 * dz, p_top[1] - ray_len * dz],
-        "--",
-        color="#f39c12",
-        lw=1.8,
-        label="Limiting sun ray",
-    )
-    # Sun direction arrow
-    ax.annotate(
-        "",
-        xy=(p_top[0], p_top[1]),
-        xytext=(p_top[0] + 1.6 * dx, p_top[1] + 1.6 * dz),
-        arrowprops=dict(arrowstyle="->", color="#e67e22", lw=2.0),
-    )
-
-    sh = compute_shaded_fraction(
-        np.array([theta_deg]),
-        np.array([apparent_zenith]),
-        np.array([azimuth]),
-        width_m=width_m,
-        pitch_m=pitch_m,
-        cross_axis_tilt=cross_axis_tilt,
-    )[0]
-    badge_color = "#2ecc71" if sh < 1e-4 else "#e74c3c"
-    ax.text(
-        0.03,
-        0.93,
-        f"θ = {theta_deg:+.1f}° | Shaded = {sh*100:.1f}%",
-        transform=ax.transAxes,
-        fontsize=9,
-        fontweight="bold",
-        color="white",
-        bbox=dict(boxstyle="round,pad=0.3", facecolor=badge_color, edgecolor="none"),
-    )
-    ax.set_xlim(-7.8, 7.8)
-    ax.set_ylim(-3.5, 3.8)
-    ax.set_aspect("equal", adjustable="box")
-    ax.set_xlabel("Cross-axis x_t [m]  (← East | West →)")
-    ax.set_ylabel("Height z_t [m]")
-    ax.set_title(title, fontsize=10, fontweight="bold")
-    ax.grid(True, alpha=0.3)
+def _day(day_str: str, freq: str = "1min"):
+    times = pd.date_range(f"{day_str} 05:30", f"{day_str} 18:30", freq=freq, tz=DEFAULT_SITE.timezone)
+    return times, times.hour + times.minute / 60.0, get_pvlib_solar_position(times, DEFAULT_SITE)
 
 
 def make_e1_1_figure():
     """E1.1: Solar position for Arequipa + Southern Hemisphere flip + NOAA cross-check."""
-    fig, axes = plt.subplots(1, 3, figsize=(16, 4.8), dpi=150)
-
-    # Panel 1: Elevation vs local time
+    fig, axes = plt.subplots(1, 3, figsize=(15, 5.4), gridspec_kw={"width_ratios": [1.15, 1.15, 0.9]})
+    heading(fig, "The sun over Arequipa", "16.27° S, 2,530 m. It passes north of the site in June and south of it in December.")
+    look = {"dec_solstice": (OCHRE, 2.4), "mar_equinox": (ASH, 1.6), "sep_equinox": (ASH, 1.6), "jun_solstice": (INDIGO, 2.4)}
     for key, day_str in REPRESENTATIVE_DAYS.items():
-        times = pd.date_range(f"{day_str} 05:00", f"{day_str} 19:00", freq="5min", tz=DEFAULT_SITE.timezone)
-        sp = get_pvlib_solar_position(times, DEFAULT_SITE)
-        hrs = times.hour + times.minute / 60.0
-        axes[0].plot(hrs, sp["apparent_elevation"], label=DAY_LABELS[key], color=DAY_COLORS[key], lw=2)
-    axes[0].axhline(0, color="k", lw=0.8)
-    axes[0].axhline(DEFAULT_TRACKER.min_elevation, color="gray", ls="--", lw=1, label="Day/Night (2°)")
-    axes[0].set_ylim(-5, 90)
-    axes[0].set_xlim(5, 19)
-    axes[0].set_xlabel("Local Time (America/Lima, UTC-5) [h]")
-    axes[0].set_ylabel("Apparent Solar Elevation [°]")
-    axes[0].set_title("Solar Elevation — Yura, Arequipa (16.27° S, 2530 m)")
-    axes[0].legend(fontsize=8)
-    axes[0].grid(True, alpha=0.3)
+        _, hrs, sp = _day(day_str, "2min")
+        color, lw = look[key]
+        el = sp["apparent_elevation"].to_numpy()
+        up = el > 0
+        axes[0].plot(np.where(up, hrs, np.nan), el, color=color, lw=lw)
+        az = ((sp["azimuth"].to_numpy() + 180.0) % 360.0) - 180.0
+        az, e = az[up], el[up]
+        jump = np.where(np.abs(np.diff(az)) > 90)[0]
+        axes[1].plot(np.insert(az, jump + 1, np.nan), np.insert(e, jump + 1, np.nan), color=color, lw=lw)
+        k = int(np.argmax(el))
+        if key in ("dec_solstice", "jun_solstice"):
+            name_line(axes[0], hrs[k], el[k], f"{DAY_LABELS[key]}, {el[k]:.0f}°", color, 0, 14 if key == "dec_solstice" else -16, "center")
+    axes[0].annotate("March and\nSeptember", (15.2, 38), (14, 6), textcoords="offset points", fontsize=10.5)
+    panel(axes[0], "Height of the sun", "degrees over the horizon, local time")
+    hours(axes[0], 6, 18, 3); axes[0].set_ylim(0, 96); axes[0].set_yticks([0, 30, 60, 90], ["0°", "30°", "60°", "90°"])
+    panel(axes[1], "Where it is in the sky", "height against compass direction")
+    axes[1].set_xticks([-180, -90, 0, 90, 180], ["South", "West", "North", "East", "South"]); axes[1].set_xlim(180, -180)
+    axes[1].set_ylim(0, 96); axes[1].set_yticks([0, 30, 60, 90], ["0°", "30°", "60°", "90°"])
 
-    # Panel 2: Sun path (Elevation vs Azimuth) highlighting Southern Hemisphere flip
-    for key, day_str in REPRESENTATIVE_DAYS.items():
-        times = pd.date_range(f"{day_str} 05:00", f"{day_str} 19:00", freq="2min", tz=DEFAULT_SITE.timezone)
-        sp = get_pvlib_solar_position(times, DEFAULT_SITE)
-        m = sp["apparent_elevation"] > 0
-        # Shift azimuth into [-180, +180] centered on North (0 deg) for clean plotting
-        az_shifted = ((sp.loc[m, "azimuth"] + 180.0) % 360.0) - 180.0
-        # Sort by time; split wrap jumps across ±180 (Dec solstice crosses South = ±180)
-        el = sp.loc[m, "apparent_elevation"].to_numpy()
-        az_arr = az_shifted.to_numpy()
-        jumps = np.where(np.abs(np.diff(az_arr)) > 90)[0]
-        if len(jumps):
-            az_plot = np.insert(az_arr, jumps + 1, np.nan)
-            el_plot = np.insert(el, jumps + 1, np.nan)
-        else:
-            az_plot, el_plot = az_arr, el
-        axes[1].plot(az_plot, el_plot, label=DAY_LABELS[key], color=DAY_COLORS[key], lw=2)
-    axes[1].set_xticks([-180, -90, 0, 90, 180])
-    axes[1].set_xticklabels(["S (-180°)", "W (-90°)", "N (0°)", "E (+90°)", "S (+180°)"])
-    axes[1].set_ylim(0, 90)
-    axes[1].set_xlabel("Solar Azimuth (centered on North)")
-    axes[1].set_ylabel("Apparent Elevation [°]")
-    axes[1].set_title("Southern Hemisphere Noon Flip (North in Jun, South in Dec)")
-    axes[1].grid(True, alpha=0.3)
-
-    # Panel 3: Independent NOAA/Meeus vs pvlib SPA error across full year
     yr = pd.date_range("2026-01-01 00:00", "2026-12-31 23:00", freq="2h", tz=DEFAULT_SITE.timezone)
-    sp_pv = get_pvlib_solar_position(yr, DEFAULT_SITE)
-    sp_no = get_noaa_solar_position(yr, DEFAULT_SITE)
+    sp_pv, sp_no = get_pvlib_solar_position(yr, DEFAULT_SITE), get_noaa_solar_position(yr, DEFAULT_SITE)
     day_m = sp_pv["apparent_elevation"] > 5.0
     zen_err = (sp_pv.loc[day_m, "apparent_zenith"] - sp_no.loc[day_m, "apparent_zenith"]).to_numpy()
     az_err = (((sp_pv.loc[day_m, "azimuth"] - sp_no.loc[day_m, "azimuth"] + 180.0) % 360.0) - 180.0).to_numpy()
-    axes[2].hist(zen_err, bins=30, alpha=0.7, label=f"Zenith err (MAE={np.mean(np.abs(zen_err)):.4f}°)")
-    axes[2].hist(az_err, bins=30, alpha=0.5, label=f"Azimuth err (MAE={np.mean(np.abs(az_err)):.4f}°)")
-    axes[2].set_xlabel("pvlib SPA − Independent NOAA [°]")
-    axes[2].set_ylabel("Hourly Daytime Samples")
-    axes[2].set_title("Independent Solar Position Cross-Check (Full Year)")
-    axes[2].legend(fontsize=8)
-    axes[2].grid(True, alpha=0.3)
-
-    fig.tight_layout()
-    fig.savefig(FIG_DIR / "e1_1_solar_position_arequipa.png", dpi=150)
-    plt.close(fig)
+    ax = axes[2]
+    for y, err, name in ((1, zen_err, "Height"), (0, az_err, "Direction")):
+        lo, q1, q3, hi = np.percentile(err, [1, 25, 75, 99])
+        ax.plot([lo, hi], [y, y], color=INDIGO, lw=1.6); ax.plot([q1, q3], [y, y], color=INDIGO, lw=9, solid_capstyle="butt")
+        ax.annotate(f"{name}: {np.mean(np.abs(err)):.4f}° on average", (0, y), (0, 16), xycoords=("axes fraction", "data"), textcoords="offset points", fontsize=10.5)
+    ax.axvline(0, color=HAIR, lw=1, zorder=0); ax.grid(False); ax.set_yticks([]); ax.set_ylim(-0.6, 1.7)
+    ax.set_xlabel("pvlib minus the NOAA formula, degrees")
+    panel(ax, "Two methods agree", "one year; thick: middle half, thin: 98%")
+    fig.subplots_adjust(left=0.05, right=0.98, top=0.70, bottom=0.13, wspace=0.18)
+    fig.savefig(FIG_DIR / "e1_1_solar_position_arequipa.png"); plt.close(fig)
 
 
 def make_e1_2_figure():
     """E1.2: True tracking target angle vs pvlib across representative days."""
-    fig, axes = plt.subplots(1, 2, figsize=(13, 4.6), dpi=150)
-
-    max_diff_all = 0.0
-    for key, day_str in REPRESENTATIVE_DAYS.items():
-        times = pd.date_range(f"{day_str} 05:30", f"{day_str} 18:30", freq="2min", tz=DEFAULT_SITE.timezone)
-        sp = get_pvlib_solar_position(times, DEFAULT_SITE)
+    fig, axes = plt.subplots(1, 4, figsize=(15, 5.0), sharey=True)
+    worst = 0.0
+    for k, (key, day_str) in enumerate(REPRESENTATIVE_DAYS.items()):
+        _, hrs, sp = _day(day_str, "2min")
         ours = compute_true_tracking_angle(sp["apparent_zenith"], sp["azimuth"], max_angle=55.0)
-        ref = pvlib.tracking.singleaxis(
-            sp["apparent_zenith"], sp["azimuth"], axis_tilt=0, axis_azimuth=180, max_angle=55.0, backtrack=False
-        )["tracker_theta"].to_numpy()
-        valid = np.isfinite(ours) & np.isfinite(ref)
-        diff = ours[valid] - ref[valid]
-        max_diff_all = max(max_diff_all, float(np.max(np.abs(diff))))
+        ref = pvlib.tracking.singleaxis(sp["apparent_zenith"], sp["azimuth"], axis_tilt=0, axis_azimuth=180, max_angle=55.0,
+                                        backtrack=False)["tracker_theta"].to_numpy()
+        ok = np.isfinite(ours) & np.isfinite(ref)
+        worst = max(worst, float(np.max(np.abs(ours[ok] - ref[ok]))))
+        top = axes[k]
+        top.plot(hrs, ours, color=INDIGO, lw=2.4); panel(top, DAY_LABELS[key]); degrees(top); hours(top, 6, 18, 4)
+        for v in (-55, 55):
+            top.axhline(v, color=ASH, lw=1.1, ls=(0, (5, 3.5)))
+    axes[0].annotate("limit 55°", (6, 55), (0, -13), textcoords="offset points", fontsize=10, color=ASH)
+    heading(fig, "Facing the sun, without backtracking", "Angle of the row on four dates. " + ("It is equal to the one of pvlib." if worst < 1e-9 else f"It is within {worst:.1g}° of pvlib."))
+    fig.subplots_adjust(left=0.045, right=0.985, top=0.74, bottom=0.08, wspace=0.08)
+    fig.savefig(FIG_DIR / "e1_2_true_tracking_validation.png"); plt.close(fig)
 
-        hrs = times.hour + times.minute / 60.0
-        axes[0].plot(hrs, ours, label=DAY_LABELS[key], color=DAY_COLORS[key], lw=2)
-        axes[1].plot(hrs[valid], diff * 1e6, label=DAY_LABELS[key], color=DAY_COLORS[key], lw=1.2)
 
-    axes[0].axhline(55, color="k", ls=":", lw=1)
-    axes[0].axhline(-55, color="k", ls=":", lw=1, label="Limits (±55°)")
-    axes[0].set_xlim(5.5, 18.5)
-    axes[0].set_ylim(-62, 62)
-    axes[0].set_xlabel("Local Time [h]")
-    axes[0].set_ylabel("Target Angle θ [°]  (East < 0 < West)")
-    axes[0].set_title("E1.2 True Tracking Target Angle (Clamped ±55°)")
-    axes[0].legend(fontsize=8)
-    axes[0].grid(True, alpha=0.3)
+def _comparison(name: str, title: str, subtitle: str, slope: float, clock: str, worse, better, labels: tuple) -> None:
+    """Two methods on the same ground: sections at one moment, then angle and shade along the day."""
+    day_str = REPRESENTATIVE_DAYS["mar_equinox"]
+    _, hrs, sp = _day(day_str)
+    zen, az = sp["apparent_zenith"].to_numpy(), sp["azimuth"].to_numpy()
+    # Direct light reaches the rows only when the sun is over the plane of the ground
+    day_m = (sp["apparent_elevation"].to_numpy() >= DEFAULT_TRACKER.min_elevation) & (np.abs(compute_ideal_angle_unclamped(zen, az) - slope) < 89.0)
+    fig = plt.figure(figsize=(15, 9.4))
+    heading(fig, title, subtitle)
+    gs = fig.add_gridspec(2, 2, height_ratios=[1.22, 1], left=0.045, right=0.985, top=0.855, bottom=0.06, wspace=0.09, hspace=0.24)
+    now = get_pvlib_solar_position(pd.DatetimeIndex([pd.Timestamp(f"{day_str} {clock}", tz=DEFAULT_SITE.timezone)]), DEFAULT_SITE)
+    z1, a1 = now["apparent_zenith"].to_numpy(), now["azimuth"].to_numpy()
+    sun = float(compute_ideal_angle_unclamped(z1, a1)[0])
+    ax_ang, ax_sh = fig.add_subplot(gs[1, 0]), fig.add_subplot(gs[1, 1])
+    size = {"width_m": DEFAULT_TRACKER.width_m, "pitch_m": DEFAULT_TRACKER.pitch_m, "cross_axis_tilt": slope}
+    snap = int(clock[:2]) + int(clock[3:]) / 60.0
+    for k, (method, color, label) in enumerate(((worse, OCHRE, labels[0]), (better, INDIGO, labels[1]))):
+        angle, shade = method(zen, az), compute_shaded_fraction(method(zen, az), zen, az, **size)
+        th1 = method(z1, a1)
+        sh1 = float(compute_shaded_fraction(th1, z1, a1, **size)[0])
+        ax = fig.add_subplot(gs[0, k])
+        hillside(ax, float(th1[0]), sun, slope, sh1)
+        ax.set_title(f"{label}", loc="left", fontsize=15, pad=20)
+        ax.annotate(f"{clock}, row at {th1[0]:.0f}°, ".replace("-", "−") + (f"{100 * sh1:.0f}% of it in shade" if sh1 > 1e-3 else "no shade"), (0, 1), (0, 6),
+                    xycoords="axes fraction", textcoords="offset points", fontsize=11.5, color=ASH)
+        ax_ang.plot(hrs, angle, color=color, lw=2.2, label=label, zorder=2 + k)
+        minutes, peak = int(np.sum(shade[day_m] > 1e-4)), 100 * shade[day_m].max()
+        ax_sh.fill_between(hrs, 0, np.where(day_m, 100 * shade, 0), color=OCHRE_SOFT if k == 0 else INDIGO_SOFT, lw=0)
+        ax_sh.plot(np.where(day_m, hrs, np.nan), 100 * shade, color=color, lw=2.2, label=f"{label}: " + (f"{minutes} minutes, up to {peak:.0f}%" if minutes else "none"), zorder=2 + k)
+    for ax in (ax_ang, ax_sh):
+        ax.axvline(snap, color=ASH, lw=1); hours(ax)
+        ax.annotate(clock, (snap, 1), (4, -10), xycoords=("data", "axes fraction"), textcoords="offset points", fontsize=10, color=ASH)
+    degrees(ax_ang); ax_sh.set_ylim(0, 108); ax_sh.set_yticks([0, 50, 100], ["0%", "50%", "100%"])
+    panel(ax_ang, "Angle of the row, 20 March"); panel(ax_sh, "Part of the row in shade")
+    ax_ang.legend(loc="lower right"); ax_sh.legend(loc="upper center")
+    fig.savefig(FIG_DIR / name); plt.close(fig)
 
-    axes[1].set_xlabel("Local Time [h]")
-    axes[1].set_ylabel("Error: Custom − pvlib [× 10⁻⁶ °]")
-    axes[1].set_title(f"Residual vs. pvlib (Max |err| = {max_diff_all:.2e}°)")
-    axes[1].grid(True, alpha=0.3)
 
-    fig.tight_layout()
-    fig.savefig(FIG_DIR / "e1_2_true_tracking_validation.png", dpi=150)
-    plt.close(fig)
+def _backtrack(slope: float):
+    return lambda zen, az: np.asarray(compute_backtracking_angle(zen, az, gcr=DEFAULT_TRACKER.gcr, cross_axis_tilt=slope, max_angle=55.0,
+                                                                 min_elevation=DEFAULT_TRACKER.min_elevation, clamp_sub_slope=slope != 0.0))
 
 
 def make_e1_3_figure():
     """E1.3: Flat backtracking curves + 2D geometric ray-trace verification."""
-    day_str = REPRESENTATIVE_DAYS["mar_equinox"]
-    times = pd.date_range(f"{day_str} 05:30", f"{day_str} 18:30", freq="1min", tz=DEFAULT_SITE.timezone)
-    sp = get_pvlib_solar_position(times, DEFAULT_SITE)
-    hrs = times.hour + times.minute / 60.0
-
-    th_true = compute_true_tracking_angle(sp["apparent_zenith"], sp["azimuth"], max_angle=55.0)
-    th_bt = compute_backtracking_angle(
-        sp["apparent_zenith"], sp["azimuth"], gcr=DEFAULT_TRACKER.gcr, cross_axis_tilt=0.0,
-        max_angle=55.0, min_elevation=DEFAULT_TRACKER.min_elevation,
-    )
-    sh_true = compute_shaded_fraction(
-        th_true, sp["apparent_zenith"], sp["azimuth"],
-        width_m=DEFAULT_TRACKER.width_m, pitch_m=DEFAULT_TRACKER.pitch_m, cross_axis_tilt=0.0,
-    )
-    sh_bt = compute_shaded_fraction(
-        th_bt, sp["apparent_zenith"], sp["azimuth"],
-        width_m=DEFAULT_TRACKER.width_m, pitch_m=DEFAULT_TRACKER.pitch_m, cross_axis_tilt=0.0,
-    )
-
-    fig = plt.figure(figsize=(15, 8.2), dpi=150)
-    gs = fig.add_gridspec(2, 2, height_ratios=[1.05, 1.0])
-    ax_ang = fig.add_subplot(gs[0, 0])
-    ax_sh = fig.add_subplot(gs[0, 1])
-    ax_ray1 = fig.add_subplot(gs[1, 0])
-    ax_ray2 = fig.add_subplot(gs[1, 1])
-
-    ax_ang.plot(hrs, th_true, "--", color="#e74c3c", lw=1.8, label="True tracking (no backtracking)")
-    ax_ang.plot(hrs, th_bt, color="#1f77b4", lw=2.2, label="Flat backtracking (GCR = 0.40)")
-    ax_ang.axvline(6.75, color="gray", ls=":", lw=1.2, label="Snapshot 06:45")
-    ax_ang.set_xlim(5.5, 18.5)
-    ax_ang.set_ylim(-62, 62)
-    ax_ang.set_xlabel("Local Time [h]")
-    ax_ang.set_ylabel("Tracker Angle θ [°]")
-    ax_ang.set_title("E1.3 Flat Ground: True Tracking vs. Backtracking (Mar 20)")
-    ax_ang.legend(fontsize=8)
-    ax_ang.grid(True, alpha=0.3)
-
-    day_m = sp["apparent_elevation"].to_numpy() >= DEFAULT_TRACKER.min_elevation
-    ax_sh.fill_between(hrs[day_m], 0, sh_true[day_m] * 100, color="#e74c3c", alpha=0.35, label="True tracking shade [%]")
-    ax_sh.plot(hrs[day_m], sh_true[day_m] * 100, color="#e74c3c", lw=1.8)
-    ax_sh.plot(hrs[day_m], sh_bt[day_m] * 100, color="#2ecc71", lw=2.4, label="Backtracking shade [%] (= 0%)")
-    ax_sh.set_xlim(5.5, 18.5)
-    ax_sh.set_ylim(-2, 100)
-    ax_sh.set_xlabel("Local Time [h]")
-    ax_sh.set_ylabel("Shaded Module Fraction [%]")
-    ax_sh.set_title("Inter-Row Shading Verification (Independent 2D Ray-Trace)")
-    ax_sh.legend(fontsize=8)
-    ax_sh.grid(True, alpha=0.3)
-
-    # Snapshot at 06:45
-    t_snap = pd.Timestamp(f"{day_str} 06:45", tz=DEFAULT_SITE.timezone)
-    sp_s = get_pvlib_solar_position(pd.DatetimeIndex([t_snap]), DEFAULT_SITE).iloc[0]
-    th_t_s = float(compute_true_tracking_angle([sp_s["apparent_zenith"]], [sp_s["azimuth"]], max_angle=55.0)[0])
-    th_b_s = float(compute_backtracking_angle([sp_s["apparent_zenith"]], [sp_s["azimuth"]], gcr=0.40, cross_axis_tilt=0.0, max_angle=55.0)[0])
-
-    _draw_row_cross_section(ax_ray1, th_t_s, sp_s["apparent_zenith"], sp_s["azimuth"], 0.0, "06:45 Flat — True Tracking (SHADED)")
-    _draw_row_cross_section(ax_ray2, th_b_s, sp_s["apparent_zenith"], sp_s["azimuth"], 0.0, "06:45 Flat — Backtracking (CLEAR)")
-
-    fig.tight_layout()
-    fig.savefig(FIG_DIR / "e1_3_backtracking_flat_and_rays.png", dpi=150)
-    plt.close(fig)
+    _comparison("e1_3_backtracking_flat_and_rays.png", "Backtracking on flat ground",
+                "With a low sun, a row that faces it shades the next one. Turning back a little avoids it.", 0.0, "06:45",
+                lambda zen, az: np.asarray(compute_true_tracking_angle(zen, az, max_angle=55.0)), _backtrack(0.0), ("Facing the sun", "Backtracking"))
 
 
 def make_e1_4_figure():
     """E1.4: 10-deg sloped ground adaptation vs ignoring slope."""
-    day_str = REPRESENTATIVE_DAYS["mar_equinox"]
-    times = pd.date_range(f"{day_str} 05:30", f"{day_str} 18:30", freq="1min", tz=DEFAULT_SITE.timezone)
-    sp = get_pvlib_solar_position(times, DEFAULT_SITE)
-    hrs = times.hour + times.minute / 60.0
-    day_m = sp["apparent_elevation"].to_numpy() >= DEFAULT_TRACKER.min_elevation
-
-    th_flat = compute_backtracking_angle(
-        sp["apparent_zenith"], sp["azimuth"], gcr=DEFAULT_TRACKER.gcr, cross_axis_tilt=0.0,
-        max_angle=55.0, min_elevation=DEFAULT_TRACKER.min_elevation,
-    )
-    th_slp = compute_backtracking_angle(
-        sp["apparent_zenith"], sp["azimuth"], gcr=DEFAULT_TRACKER.gcr, cross_axis_tilt=DEFAULT_TRACKER.cross_axis_tilt,
-        max_angle=55.0, min_elevation=DEFAULT_TRACKER.min_elevation, clamp_sub_slope=True,
-    )
-    # Shading on the actual 10-deg sloped site:
-    sh_ignored = compute_shaded_fraction(
-        th_flat, sp["apparent_zenith"], sp["azimuth"],
-        width_m=DEFAULT_TRACKER.width_m, pitch_m=DEFAULT_TRACKER.pitch_m,
-        cross_axis_tilt=DEFAULT_TRACKER.cross_axis_tilt,
-    )
-    sh_aware = compute_shaded_fraction(
-        th_slp, sp["apparent_zenith"], sp["azimuth"],
-        width_m=DEFAULT_TRACKER.width_m, pitch_m=DEFAULT_TRACKER.pitch_m,
-        cross_axis_tilt=DEFAULT_TRACKER.cross_axis_tilt,
-    )
-
-    fig = plt.figure(figsize=(15, 8.2), dpi=150)
-    gs = fig.add_gridspec(2, 2, height_ratios=[1.05, 1.0])
-    ax_ang = fig.add_subplot(gs[0, 0])
-    ax_sh = fig.add_subplot(gs[0, 1])
-    ax_ray1 = fig.add_subplot(gs[1, 0])
-    ax_ray2 = fig.add_subplot(gs[1, 1])
-
-    ax_ang.plot(hrs, th_flat, "--", color="#e67e22", lw=2.0, label="Flat-ground algorithm (ignores 10° slope)")
-    ax_ang.plot(hrs, th_slp, color="#1f77b4", lw=2.3, label="Slope-aware algorithm (cross_axis_tilt = +10°)")
-    ax_ang.axvline(7.25, color="gray", ls=":", lw=1.2, label="Snapshot 07:15")
-    ax_ang.set_xlim(5.5, 18.5)
-    ax_ang.set_ylim(-62, 62)
-    ax_ang.set_xlabel("Local Time [h]")
-    ax_ang.set_ylabel("Tracker Angle θ [°]")
-    ax_ang.set_title("E1.4 Sloped Ground (+10° West-Down): Flat vs. Slope-Aware (Mar 20)")
-    ax_ang.legend(fontsize=8)
-    ax_ang.grid(True, alpha=0.3)
-
-    shaded_mins = int(np.sum(sh_ignored[day_m] > 1e-4))
-    ax_sh.fill_between(
-        hrs[day_m], 0, sh_ignored[day_m] * 100, color="#e74c3c", alpha=0.35,
-        label=f"Slope ignored: {shaded_mins} min shaded (max {sh_ignored[day_m].max()*100:.1f}%)"
-    )
-    ax_sh.plot(hrs[day_m], sh_ignored[day_m] * 100, color="#e74c3c", lw=1.8)
-    ax_sh.plot(hrs[day_m], sh_aware[day_m] * 100, color="#2ecc71", lw=2.4, label="Slope-aware (+10°): 0 min shaded (0.0%)")
-    ax_sh.set_xlim(5.5, 18.5)
-    ax_sh.set_ylim(-2, 100)
-    ax_sh.set_xlabel("Local Time [h]")
-    ax_sh.set_ylabel("Shaded Module Fraction [%]")
-    ax_sh.set_title("Penalty of Ignoring Terrain Slope on a +10° Site")
-    ax_sh.legend(fontsize=8)
-    ax_sh.grid(True, alpha=0.3)
-
-    t_snap = pd.Timestamp(f"{day_str} 07:15", tz=DEFAULT_SITE.timezone)
-    sp_s = get_pvlib_solar_position(pd.DatetimeIndex([t_snap]), DEFAULT_SITE).iloc[0]
-    th_f_s = float(compute_backtracking_angle([sp_s["apparent_zenith"]], [sp_s["azimuth"]], gcr=0.40, cross_axis_tilt=0.0, max_angle=55.0)[0])
-    th_s_s = float(compute_backtracking_angle([sp_s["apparent_zenith"]], [sp_s["azimuth"]], gcr=0.40, cross_axis_tilt=10.0, max_angle=55.0)[0])
-
-    _draw_row_cross_section(ax_ray1, th_f_s, sp_s["apparent_zenith"], sp_s["azimuth"], 10.0, "07:15 on +10° Slope — Flat Algorithm (SHADED)")
-    _draw_row_cross_section(ax_ray2, th_s_s, sp_s["apparent_zenith"], sp_s["azimuth"], 10.0, "07:15 on +10° Slope — Slope-Aware (CLEAR)")
-
-    fig.tight_layout()
-    fig.savefig(FIG_DIR / "e1_4_sloped_ground_comparison.png", dpi=150)
-    plt.close(fig)
+    _comparison("e1_4_sloped_ground_comparison.png", "The same formula fails on a hillside",
+                "10° slope down to the West. The usual formula assumes flat ground and shades the rows every morning; the one of this project uses the slope.",
+                10.0, "07:15", _backtrack(0.0), _backtrack(10.0), ("Flat-ground formula", "Slope-aware formula"))
 
 
 def build_notebook():
@@ -418,7 +191,7 @@ def build_notebook():
                     "import pvlib\n",
                     "from IPython.display import Image, display\n\n",
                     "from tracking.solar_position import DEFAULT_SITE, REPRESENTATIVE_DAYS, get_pvlib_solar_position, get_noaa_solar_position\n",
-                    "from tracking.target_angle import DEFAULT_TRACKER, compute_true_tracking_angle, compute_backtracking_angle, compute_shaded_fraction\n",
+                    "from tracking.target_angle import DEFAULT_TRACKER, compute_true_tracking_angle, compute_backtracking_angle, compute_ideal_angle_unclamped, compute_shaded_fraction\n",
                     "print('Site:', DEFAULT_SITE)\n",
                     "print('Tracker:', DEFAULT_TRACKER, 'GCR =', DEFAULT_TRACKER.gcr)\n",
                 ],
@@ -489,7 +262,8 @@ def build_notebook():
                     "for key, day_str in REPRESENTATIVE_DAYS.items():\n",
                     "    ts = pd.date_range(f'{day_str} 00:00', f'{day_str} 23:59', freq='1min', tz=DEFAULT_SITE.timezone)\n",
                     "    sp = get_pvlib_solar_position(ts, DEFAULT_SITE)\n",
-                    "    day_m = sp['apparent_elevation'].to_numpy() >= DEFAULT_TRACKER.min_elevation\n",
+                    "    sun = compute_ideal_angle_unclamped(sp['apparent_zenith'].to_numpy(), sp['azimuth'].to_numpy())\n",
+                    "    day_m = (sp['apparent_elevation'].to_numpy() >= DEFAULT_TRACKER.min_elevation) & (np.abs(sun - 10.0) < 89.0)  # sun over the plane of the slope\n",
                     "    th_flat = compute_backtracking_angle(sp['apparent_zenith'], sp['azimuth'], gcr=0.40, cross_axis_tilt=0.0, max_angle=55.0, min_elevation=2.0)\n",
                     "    th_slp  = compute_backtracking_angle(sp['apparent_zenith'], sp['azimuth'], gcr=0.40, cross_axis_tilt=10.0, max_angle=55.0, min_elevation=2.0)\n",
                     "    sh_ign  = compute_shaded_fraction(th_flat[day_m], sp['apparent_zenith'].to_numpy()[day_m], sp['azimuth'].to_numpy()[day_m], cross_axis_tilt=10.0)\n",
@@ -512,7 +286,11 @@ def build_notebook():
     return nb_path
 
 
-def main():
+def main(figures_only: bool = False):
+    if figures_only:
+        for make in (make_e1_1_figure, make_e1_2_figure, make_e1_3_figure, make_e1_4_figure):
+            make()
+        return
     print("Generating PLC lookup tables (1-minute resolution)...")
     df = build_plc_lookup_tables(
         REPRESENTATIVE_DAYS,
@@ -539,7 +317,8 @@ def main():
     for key, day_str in REPRESENTATIVE_DAYS.items():
         ts = pd.date_range(f"{day_str} 00:00", f"{day_str} 23:59", freq="1min", tz=DEFAULT_SITE.timezone)
         sp = get_pvlib_solar_position(ts, DEFAULT_SITE)
-        day_m = sp["apparent_elevation"].to_numpy() >= DEFAULT_TRACKER.min_elevation
+        sun = np.asarray(compute_ideal_angle_unclamped(sp["apparent_zenith"].to_numpy(), sp["azimuth"].to_numpy()))
+        day_m = (sp["apparent_elevation"].to_numpy() >= DEFAULT_TRACKER.min_elevation) & (np.abs(sun - 10.0) < 89.0)
         th_flat = compute_backtracking_angle(
             sp["apparent_zenith"], sp["azimuth"], gcr=0.40, cross_axis_tilt=0.0, max_angle=55.0, min_elevation=2.0
         )
@@ -560,4 +339,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main("--figures-only" in sys.argv)
