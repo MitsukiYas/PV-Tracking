@@ -50,6 +50,6 @@ Press **Run** in Simulink (`model/run_e5_nt4_pacing.m` repeats the speed compari
 ---
 
 ## 2. Pacing & Acceleration Guidelines
-* **Interactive / Fault Demos:** Use `PacingRate = 1` (`sil_accel_x = 1`, `sil_comm_dt = 0.05 s`). Do not accelerate Simulink while it is connected to the PLC: at `5×` the moves no longer match those at 1× (`NT-04`, see `tests/normal_tests.md`).
-* **24-hour days:** use the Python runner, `python tests/run_e5_normal_sil.py`. It runs five days at the same time on separate PLCs in about 15 minutes, and compares its step scheme with real time (`0.09°` RMS over 10 min).
+* **Interactive / Fault Demos:** Use `PacingRate = 1` (`sil_accel_x = 1`, `sil_comm_dt = 0.05 s`). Do not accelerate Simulink while it is connected to the PLC: the moves do not reliably match those at 1× (`NT-04`, see `tests/normal_tests.md`).
+* **24-hour days:** use the Python runner, `python tests/run_e5_normal_sil.py`. It runs five days at the same time on separate PLCs, repeats them with a sensor error, takes about 40 minutes in total, and compares its step scheme with real time (`0.06°` RMS over 10 min).
 * **Watchdog Separation:** Plant (`3.0 s`) and SCADA (`5.0 s`) heartbeat watchdogs run on **wall-clock time**, whereas wind dwell (`600 s`) and fault debounce (`2–5 s`) scale cleanly by `sil_accel_x`.

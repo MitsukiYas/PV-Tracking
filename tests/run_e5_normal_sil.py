@@ -3,18 +3,22 @@
   NT-01, NT-02, NT-03a/b/c  full 24-hour days: flat ground in March, 10 deg slope on four dates
   NT-05                     manual mode through FUXA (uses the main PLC and FUXA)
   NT-06                     30 min of night with reversing wind: does the stopped row stay in place?
+  NT-07                     the same five days, 05:00 to 18:45, with the inclinometer 0.3 deg off to each side
   step check                10 min in real time against the step scheme of the 24-hour days
 
-Everything except NT-05 runs at the same time, each on its own PLC (tests/plc_pool.py). About 15 minutes.
+NT-07 runs after the rest. Within each group everything except NT-05 runs at the same time, each on its own PLC
+(tests/plc_pool.py). About 45 minutes.
 Leave the computer free meanwhile: with other heavy work, scans are missed and the run is rejected.
 
     python tests/run_e5_normal_sil.py                run everything
+    python tests/run_e5_normal_sil.py --sensor       only NT-07, keeping the other results
     python tests/run_e5_normal_sil.py --plot-only    redraw the figure from the saved series
 """
 
 from __future__ import annotations
 
 from concurrent.futures import ProcessPoolExecutor
+import csv
 import json
 from pathlib import Path
 import sys
@@ -30,7 +34,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tests"))
 
 import plc_pool
-from sil_loop import Loop, Plc, _i16, at_rest, clean_start
+from sil_loop import P, SCAN_S, Loop, Plc, _i16, at_rest, clean_start
 
 FIG = ROOT / "tests" / "figures" / "e5_normal_tests.png"
 RESULTS = ROOT / "tests" / "e5_normal_results.json"
@@ -46,20 +50,36 @@ DAYS = {  # key: (label, day table, slope table)
 }
 
 
-def day_speed(rx: dict) -> int:
-    """5x while the motor moves (0.25 s per scan). 120x when stopped: 6 s per scan, the resolution of the clock register."""
-    return 5 if abs(rx["cmd"]) > 0.001 else 120
+MAX_TARGET_STEP = 0.04  # deg per PLC scan while the motor is stopped
 
 
-def run_day(key: str, host: str) -> tuple[str, dict, dict]:
+def day_speed(loop: Loop):
+    """Real time while the motor moves. When stopped, up to 120x (6 s per scan), but never so fast that the target
+    moves more than MAX_TARGET_STEP between two scans: a real PLC sees it move without jumps."""
+    column = f"{('mar_equinox', 'jun_solstice', 'sep_equinox', 'dec_solstice')[loop.day]}_{'sloped' if loop.slope else 'flat'}_deg"
+    with open(ROOT / "tracking" / "plc_angle_table.csv", newline="", encoding="utf-8") as f:
+        table = np.array([float(row[column]) for row in csv.DictReader(f)])
+    rate = np.abs(np.diff(table, append=table[-1])) / 60.0          # deg/s in each minute
+    rate = np.maximum(rate, np.append(rate[1:], 0.0))               # and in the next one
+
+    def speed(rx: dict) -> int:
+        if abs(rx["cmd"]) > 0.001:
+            return 1
+        r = rate[int(loop.t_min) % 1440] if rx["state"] == 2 else 0.0
+        return 120 if r * SCAN_S * 120 <= MAX_TARGET_STEP else max(1, int(MAX_TARGET_STEP / (r * SCAN_S)))
+    return speed
+
+
+def run_day(key: str, host: str, sensor_error: float = 0.10, hours: tuple = (0.0, 24.0)) -> tuple[str, dict, dict]:
     label, day, slope = DAYS[key]
+    P["incl_offset"] = sensor_error  # each run has its own process
     wall0 = time.perf_counter()
     plc = Plc(host)
-    loop = clean_start(plc, t_min=0.0, day=day, slope=slope)
+    loop = clean_start(plc, t_min=60.0 * hours[0], day=day, slope=slope)
     starts0 = loop.rx["starts"]
-    loop.choose_accel, loop.clock_runs = day_speed, True
+    loop.choose_accel, loop.clock_runs = day_speed(loop), True
     log = []
-    while loop.t_min < 1440.0:
+    while loop.t_min < 60.0 * hours[1]:
         before = (loop.t_min / 60.0, loop.theta)
         rx = loop.step()
         assert loop.extra_scans <= 2, f"{label}: {loop.extra_scans} PLC scans missed; repeat with the computer free"
@@ -78,7 +98,7 @@ def run_day(key: str, host: str) -> tuple[str, dict, dict]:
 def summarize(label: str, t, th, tg, st) -> dict:
     """Errors against the PLC target. The first 3 min of tracking (sunrise move) are reported apart."""
     err = np.abs(th - tg)
-    dt = np.diff(t, append=24.0) * 3600.0
+    dt = np.diff(t, append=t[-1]) * 3600.0
     day = st == 2
     rise = day & (t < t[day][0] + 0.05)
     main = day & ~rise
@@ -128,7 +148,7 @@ def run_step_check_half(host: str, fast: bool) -> tuple[bool, np.ndarray, int]:
     loop = clean_start(plc, theta_deg=-35.0, t_min=600.0)
     starts0 = loop.rx["starts"]
     loop.clock_runs = True
-    loop.choose_accel = day_speed if fast else None
+    loop.choose_accel = day_speed(loop) if fast else None
     log = []
     while loop.t < 600.0:
         t, th = loop.t, loop.theta
@@ -219,14 +239,38 @@ def plot(res: dict, ts) -> None:
     ax = axes[1, 1]
     bars = ax.bar(range(len(DAYS)), [res[k]["starts"] for k in DAYS], width=0.55, color=[colors[k] for k in DAYS])
     for b, k in zip(bars, DAYS):
-        ax.text(b.get_x() + b.get_width() / 2, b.get_height() + 2, f"{res[k]['starts']}\n({res[k]['rms_err_deg']:.2f}° RMS)", ha="center", fontsize=8.5)
+        ax.text(b.get_x() + b.get_width() / 2, b.get_height() - 4, f"{res[k]['starts']}\n({res[k]['rms_err_deg']:.2f}° RMS)", ha="center", va="top", color="white", fontsize=8.5)
     ax.axhline(120, color="#dc2626", ls="--", lw=1.6, label="Limit 120 per day (REQ-04)")
     ax.set_xticks(range(len(DAYS))); ax.set_xticklabels([res[k]["label"].replace(" ", "\n", 1) for k in DAYS], fontsize=8)
     ax.set_ylim(0, 145); ax.grid(True, axis="y", alpha=0.3); ax.legend(fontsize=8); ax.set_title("Motor starts per day")
     fig.tight_layout(); fig.savefig(FIG); plt.close(fig)
 
 
+def run_sensor_days() -> dict:
+    """NT-07: REQ-02 allows an inclinometer error of up to 0.3 deg."""
+    jobs = [(key, error) for key in DAYS for error in (-0.3, 0.3)]
+    numbers = range(1, len(jobs) + 1)
+    plc_pool.up(numbers)
+    try:
+        with ProcessPoolExecutor(len(jobs)) as pool:
+            runs = [pool.submit(run_day, key, plc_pool.host(n), error, (5.0, 18.75)) for n, (key, error) in zip(numbers, jobs)]
+            res = {}
+            for (key, error), job in zip(jobs, runs):
+                s = job.result()[1]
+                res[f"{key} {error:+.1f}"] = {k: s[k] for k in ("label", "rms_err_deg", "max_err_deg", "max_err_hour", "seconds_over_1p5_deg",
+                                                                "starts", "missed_scans", "wall_s")}
+                print(f"NT-07 {error:+.1f} deg", res[f"{key} {error:+.1f}"], flush=True)
+    finally:
+        plc_pool.down(numbers)
+    return res
+
+
 def main() -> None:
+    if "--sensor" in sys.argv:
+        res = json.loads(RESULTS.read_text(encoding="utf-8"))
+        res["nt7_sensor_error"] = run_sensor_days()
+        RESULTS.write_text(json.dumps(res, indent=2), encoding="utf-8")
+        return
     if "--plot-only" in sys.argv:
         plot(json.loads(RESULTS.read_text(encoding="utf-8")), np.load(SERIES))
         return
@@ -253,6 +297,7 @@ def main() -> None:
                 print(summary, flush=True)
     finally:
         plc_pool.down(range(1, count + 1))
+    res["nt7_sensor_error"] = run_sensor_days()
     np.savez_compressed(SERIES, **{k: (v.astype(np.float32) if v.dtype == np.float64 else v) for k, v in series.items()})
     RESULTS.write_text(json.dumps(res, indent=2), encoding="utf-8")
     plot(res, np.load(SERIES))

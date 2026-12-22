@@ -1,20 +1,20 @@
 ontime,offtime,acktime,name,type,status,text,userack,group,value,bkcolor,color
-1797891189633,1797891210817,0,ALM_05_LIMIT_WEST,highhigh,NF,West Hard Limit Switch Tripped (+60°),,Safety,,#dc2626,#ffffff
-1797891183630,1797891187784,0,ALM_04_LIMIT_EAST,highhigh,NF,East Hard Limit Switch Tripped (-60°),,Safety,8,#dc2626,#ffffff
-1797891175779,1797891181781,0,ALM_03_INCL_FROZEN,highhigh,NF,Row Not Moving or Inclinometer Frozen (motor on for 5 s),,Sensors,4,#dc2626,#ffffff
-1797891170587,1797891181781,1797891174892,ALM_08_HIGH_WIND,high,NF,High Wind Protection Active (≥ 14 m/s 3 s or ≥ 18 m/s gust),,Wind,128,#d97706,#ffffff
-1797891170587,1797891181781,0,ALM_09_SCADA_COMM,low,NF,SCADA Was Disconnected (PLC Ran Autonomously),,Comms,384,#ca8a04,#ffffff
-1797891130409,1797891134631,1797891174867,ALM_06_PLANT_COMM,highhigh,NF,Plant (Simulink) Communication Loss (HB ≥ 3 s),,Comms,,#dc2626,#ffffff
-1797891120015,1797891125415,1797891174847,ALM_03_INCL_FROZEN,highhigh,NF,Row Not Moving or Inclinometer Frozen (motor on for 5 s),,Sensors,,#dc2626,#ffffff
-1797891116010,1797891120149,0,ALM_10_CMD_REJECTED,info,NF,Operator Command Rejected by PLC Interlock,,Operator,640,#475569,#ffffff
-1797891114008,1797891125415,1797891118894,ALM_08_HIGH_WIND,high,NF,High Wind Protection Active (≥ 14 m/s 3 s or ≥ 18 m/s gust),,Wind,128,#d97706,#ffffff
-1797891109002,1797891114147,0,ALM_10_CMD_REJECTED,info,NF,Operator Command Rejected by PLC Interlock,,Operator,512,#475569,#ffffff
-1797891097993,1797891106138,1797891118875,ALM_01_OVERCURRENT,highhigh,NF,Motor Overcurrent / Stall (> 12.75 A for 2 s) — Motor Stopped,,Safety,1,#dc2626,#ffffff
-1797891093989,1797891106138,1797891099825,ALM_08_HIGH_WIND,high,NF,High Wind Protection Active (≥ 14 m/s 3 s or ≥ 18 m/s gust),,Wind,128,#d97706,#ffffff
-1797891085982,1797891090133,1797891089398,ALM_05_LIMIT_WEST,highhigh,NF,West Hard Limit Switch Tripped (+60°),,Safety,16,#dc2626,#ffffff
-1797891046945,1797891052120,1797891089377,ALM_03_INCL_FROZEN,highhigh,NF,Row Not Moving or Inclinometer Frozen (motor on for 5 s),,Sensors,4,#dc2626,#ffffff
-1797891042942,1797891046118,1797891045750,ALM_07_WIND_OOR,high,NF,Anemometer Fault (out of range or frozen) — Wind Stow,,Wind,64,#d97706,#ffffff
-1797891035933,1797891040117,1797891045728,ALM_02_INCL_OOR,highhigh,NF,Inclinometer Out-of-Range / Disconnected (> ±65°),,Sensors,2,#dc2626,#ffffff
-1797891021856,1797891025116,1797891024098,ALM_03_INCL_FROZEN,highhigh,NF,Row Not Moving or Inclinometer Frozen (motor on for 5 s),,Sensors,4,#dc2626,#ffffff
-1797891002985,1797891005985,1797891013244,ALM_01_OVERCURRENT,highhigh,NF,Motor Overcurrent / Stall (> 12.75 A for 2 s) — Motor Stopped,,Safety,1,#dc2626,#ffffff
-1797890994829,1797890998949,0,ALM_01_OVERCURRENT,highhigh,NF,Motor Overcurrent / Stall (> 12.75 A for 2 s) — Motor Stopped,,Safety,1,#dc2626,#ffffff
+1797896245154,0,0,ALM_05_LIMIT_WEST,highhigh,N,West Hard Limit Switch Tripped (+60°),,Safety,16,#dc2626,#ffffff
+1797896239149,1797896243336,0,ALM_04_LIMIT_EAST,highhigh,NF,East Hard Limit Switch Tripped (-60°),,Safety,8,#dc2626,#ffffff
+1797896231312,1797896236335,0,ALM_03_INCL_FROZEN,highhigh,NF,Row Not Moving or Inclinometer Frozen (motor on for 5 s),,Sensors,4,#dc2626,#ffffff
+1797896226122,1797896236335,1797896230392,ALM_08_HIGH_WIND,high,NF,High Wind Protection Active (≥ 14 m/s 3 s or ≥ 18 m/s gust),,Wind,128,#d97706,#ffffff
+1797896226122,1797896236335,0,ALM_09_SCADA_COMM,low,NF,SCADA Was Disconnected (PLC Ran Autonomously),,Comms,384,#ca8a04,#ffffff
+1797896185856,1797896190035,1797896230373,ALM_06_PLANT_COMM,highhigh,NF,Plant (Simulink) Communication Loss (HB ≥ 3 s),,Comms,,#dc2626,#ffffff
+1797896175845,1797896181033,1797896230353,ALM_03_INCL_FROZEN,highhigh,NF,Row Not Moving or Inclinometer Frozen (motor on for 5 s),,Sensors,,#dc2626,#ffffff
+1797896171843,1797896176031,0,ALM_10_CMD_REJECTED,info,NF,Operator Command Rejected by PLC Interlock,,Operator,640,#475569,#ffffff
+1797896170843,1797896181033,1797896174988,ALM_08_HIGH_WIND,high,NF,High Wind Protection Active (≥ 14 m/s 3 s or ≥ 18 m/s gust),,Wind,640,#d97706,#ffffff
+1797896166840,1797896169982,0,ALM_10_CMD_REJECTED,info,NF,Operator Command Rejected by PLC Interlock,,Operator,512,#475569,#ffffff
+1797896152832,1797896161981,1797896155891,ALM_01_OVERCURRENT,highhigh,NF,Motor Overcurrent / Stall (> 12.75 A for 2 s) — Motor Stopped,,Safety,1,#dc2626,#ffffff
+1797896149829,1797896161981,1797896155913,ALM_08_HIGH_WIND,high,NF,High Wind Protection Active (≥ 14 m/s 3 s or ≥ 18 m/s gust),,Wind,128,#d97706,#ffffff
+1797896142819,1797896145969,1797896145461,ALM_05_LIMIT_WEST,highhigh,NF,West Hard Limit Switch Tripped (+60°),,Safety,16,#dc2626,#ffffff
+1797896102788,1797896107945,1797896145440,ALM_03_INCL_FROZEN,highhigh,NF,Row Not Moving or Inclinometer Frozen (motor on for 5 s),,Sensors,4,#dc2626,#ffffff
+1797896098784,1797896102943,1797896101907,ALM_07_WIND_OOR,high,NF,Anemometer Fault (out of range or frozen) — Wind Stow,,Wind,64,#d97706,#ffffff
+1797896091776,1797896095941,1797896101887,ALM_02_INCL_OOR,highhigh,NF,Inclinometer Out-of-Range / Disconnected (> ±65°),,Sensors,2,#dc2626,#ffffff
+1797896077764,1797896080936,1797896080280,ALM_03_INCL_FROZEN,highhigh,NF,Row Not Moving or Inclinometer Frozen (motor on for 5 s),,Sensors,4,#dc2626,#ffffff
+1797896058931,1797896061932,1797896069488,ALM_01_OVERCURRENT,highhigh,NF,Motor Overcurrent / Stall (> 12.75 A for 2 s) — Motor Stopped,,Safety,1,#dc2626,#ffffff
+1797896051742,1797896055931,0,ALM_01_OVERCURRENT,highhigh,NF,Motor Overcurrent / Stall (> 12.75 A for 2 s) — Motor Stopped,,Safety,1,#dc2626,#ffffff

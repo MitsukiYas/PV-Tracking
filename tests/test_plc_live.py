@@ -13,6 +13,7 @@ from pathlib import Path
 import sys
 import time
 
+import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -133,6 +134,23 @@ def test_flat_and_sloped_tables(plc):
         assert abs(loop.rx["table"] - expected) < 0.35
 
 
+def test_target_uses_the_seconds_of_the_clock(plc):
+    """REQ-02. Between two 6 s steps of %MW4 the target must move with the 0.1 s register, %MW9."""
+    loop = clean_start(plc, t_min=489.0)  # 08:09, slope: the fastest target of the morning, about 2.9 deg/min
+    seen = []
+    for second in range(0, 60, 2):
+        loop.t_min = 489.0 + second / 60.0
+        seen.append(loop.step(move=False)["table"])
+    steps = np.diff(seen)
+    assert abs(seen[-1] - seen[0]) > 2.0 and np.abs(steps).max() <= 0.12, steps
+    loop.t_min = 489.0
+    exact = loop.step(move=False)["table"]
+    for bad in (-1, 60, 999):  # an impossible value is ignored
+        plc.mb.write_registers(9, [bad & 0xFFFF])
+        time.sleep(0.12)
+        assert plc.read()["table"] == exact, bad
+
+
 def test_start_threshold_soft_start_and_counter(plc):
     loop = clean_start(plc, t_min=600.0)
     starts, target = loop.rx["starts"], loop.rx["target"]
@@ -145,10 +163,10 @@ def test_start_threshold_soft_start_and_counter(plc):
     ramp = [c for c in seen if 0.0 < c <= 1.0]
     assert loop.rx["starts"] == starts + 1 and len(ramp) == 10, "0.5 s ramp at 50 ms per scan"
     loop.run(12.0, until=lambda rx: rx["cmd"] == 0.0)
-    assert 0.75 <= loop.theta + 0.1 - target <= 1.05, "0.65 deg of lead, plus sensor and filter lag, plus the ramp"
+    assert 0.60 <= loop.theta + 0.1 - target <= 0.90, "0.50 deg of lead, plus sensor and filter lag, plus the ramp"
 
 
-@pytest.mark.parametrize("threshold", [110, 120, 150])
+@pytest.mark.parametrize("threshold", [103, 105, 110])
 def test_no_hunting_at_any_allowed_threshold(plc, threshold):
     """A threshold below the lead, which used to be fixed, made the motor hunt: about 200 starts in 20 minutes."""
     loop = clean_start(plc, t_min=600.0)
@@ -186,7 +204,7 @@ def test_tracking_reverses_when_the_target_does(plc):
     assert loop.theta > -46.0 and worst <= 1.8, (loop.theta, worst)
 
 
-@pytest.mark.parametrize("change, code", [({"start": 40}, 2), ({"start": 100}, 2), ({"enter": 250}, 3), ({"leave": 130}, 4),
+@pytest.mark.parametrize("change, code", [({"start": 40}, 2), ({"start": 100}, 2), ({"start": 120}, 2), ({"enter": 250}, 3), ({"leave": 130}, 4),
                                           ({"gust": 300}, 5), ({"wait": 10}, 6), ({"stow": 4000}, 1)])
 def test_settings_cannot_weaken_the_protection(plc, change, code):
     loop = clean_start(plc)
@@ -199,7 +217,7 @@ def test_settings_cannot_weaken_the_protection(plc, change, code):
 
 
 def test_stow_reaches_one_degree(plc):
-    """REQ-06, REQ-07. At 1.15 deg the row used to stay where it was, because the motor started at 1.20 deg."""
+    """REQ-06, REQ-07. At 1.15 deg the row used to stay where it was, because the motor started at 1.20 deg then."""
     loop = clean_start(plc, t_min=MIDNIGHT)
     loop.y = at_rest(1.15)
     loop.wind = 19.0

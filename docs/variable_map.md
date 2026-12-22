@@ -19,7 +19,7 @@
 | `plant_sim_accel_x` | `%MW6` | `6` / `7` (`40007`) | `INT` | Factor (`×`) | `1..120` (default `1`) | OpenPLC, FUXA | Simulation acceleration factor for simulated-clock timers |
 | `plant_heartbeat` | `%MW7` | `7` / `8` (`40008`) | `INT` | Counter | `0..30000` | OpenPLC, FUXA | Incremented every Simulink step (wall-clock `3.0 s` watchdog) |
 | `plant_slope_mode` | `%MW8` | `8` / `9` (`40009`) | `INT` | Enum | `0=Flat, 1=Sloped +10°` | OpenPLC, FUXA | Selects flat (`0°`) vs. slope-aware (`+10°`) lookup table |
-| `plant_reserved` | `%MW9` | `9` / `10` (`40010`) | `INT` | — | `0` | — | Reserved for plant expansion |
+| `plant_sim_time_ds` | `%MW9` | `9` / `10` (`40010`) | `INT` | `0.1 s` (`×10`) | `0..59` | OpenPLC | Seconds inside the 0.1 min of `%MW4`, so the target moves without 6 s jumps (outside the range the PLC ignores it) |
 
 ---
 
@@ -32,7 +32,7 @@
 | `scada_manual_sp_cdeg` | `%MW12` | `12` / `13` (`40013`) | `INT` | `0.01°` (`×100`) | `-5500..+5500` | OpenPLC | Requested manual angle setpoint (PLC rejects values outside `±5500`) |
 | `scada_heartbeat` | `%MW13` | `13` / `14` (`40014`) | `INT` | Counter | `0..30000` | OpenPLC | Incremented periodically by SCADA (`5.0 s` wall-clock warning watchdog) |
 | `cfg_stow_angle_cdeg` | `%MW14` | `14` / `15` (`40015`) | `INT` | `0.01°` (`×100`) | `-3000..+3000` (def `0`) | OpenPLC | Configurable wind/night stow angle (`0` = `0.00°` flat) |
-| `cfg_deadband_cdeg` | `%MW15` | `15` / `16` (`40016`) | `INT` | `0.01°` (`×100`) | `110..150` (def `120` = `1.20°`) | OpenPLC | Motor start deadband half-width (outside the range the PLC uses `120`; the stop lead is 13/24 of this value) |
+| `cfg_deadband_cdeg` | `%MW15` | `15` / `16` (`40016`) | `INT` | `0.01°` (`×100`) | `103..110` (def `105` = `1.05°`) | OpenPLC | Motor start deadband half-width (outside the range the PLC uses `105`; the stop lead is 10/21 of this value) |
 | `cfg_wind_enter_dms` | `%MW16` | `16` / `17` (`40017`) | `INT` | `0.1 m/s` (`×10`) | `80..140` (def `140` = `14.0 m/s`) | OpenPLC | Sustained wind stow entry threshold (`0` → default `140`) |
 | `cfg_wind_exit_dms` | `%MW17` | `17` / `18` (`40018`) | `INT` | `0.1 m/s` (`×10`) | `50..110` (def `110` = `11.0 m/s`) | OpenPLC | Wind stow exit threshold (`0` → default `110`) |
 | `cfg_wind_gust_dms` | `%MW18` | `18` / `19` (`40019`) | `INT` | `0.1 m/s` (`×10`) | up to `180` (def `180` = `18.0 m/s`) | OpenPLC | Instantaneous gust wind stow threshold (`0` → default `180`) |

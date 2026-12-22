@@ -84,7 +84,7 @@ disp(res);
 
 function reset_plc_for_nt4(m, th_deg, t_min)
     % Leave the PLC in TRACKING with default settings and no wind wait pending (addresses are 1-based)
-    write(m, 'holdingregs', 15, [0, 120, 140, 110, 180, 600], 'int16');
+    write(m, 'holdingregs', 15, [0, 105, 140, 110, 180, 600], 'int16');
     hb = 0;
     feed(0, 1); feed(0, 1);
     command(6);
@@ -105,7 +105,7 @@ function reset_plc_for_nt4(m, th_deg, t_min)
 
     function feed(incl_cdeg, accel)
         hb = mod(hb, 29000) + 1;
-        write(m, 'holdingregs', 1, [incl_cdeg, 20 + mod(hb, 2), 2, 0, round(t_min * 10), 0, accel, hb, 1], 'int16');
+        write(m, 'holdingregs', 1, [incl_cdeg, 20 + mod(hb, 2), 2, 0, round(t_min * 10), 0, accel, hb, 1, 0], 'int16');
         pause(0.055);
     end
 

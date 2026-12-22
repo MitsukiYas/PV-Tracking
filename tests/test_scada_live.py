@@ -71,7 +71,7 @@ def plant_sim():
                     state["incl_cdeg"] & 0xFFFF,
                     state["wind_dms"] & 0xFFFF,
                     state["curr_ca"] & 0xFFFF,
-                    0, 7200, 0, 1, hb, 1,
+                    0, 7200, 0, 1, hb, 1, 0,
                 ])
             time.sleep(0.15)
 

@@ -72,7 +72,7 @@ def make_architecture_and_plc_photo():
                                    fc="#ffffff", ec="#94a3b8", lw=1.4))
     right.text(5.0, 3.5, "Normal operation", ha="center", va="top", fontsize=10.5, fontweight="bold", color="#475569")
     box(right, 0.6, 1.25, 2.4, 1.75, "1  NIGHT", "Sun below 2°\nRow at 0°", "#eef2ff", "#3730a3")
-    box(right, 3.8, 1.25, 2.4, 1.75, "2  TRACKING", "Follows the table\nStarts at 1.20° error\nStops 0.65° ahead", "#f0fdf4", "#15803d")
+    box(right, 3.8, 1.25, 2.4, 1.75, "2  TRACKING", "Follows the table\nStarts at 1.05° error\nStops 0.50° ahead", "#f0fdf4", "#15803d")
     box(right, 7.0, 1.25, 2.4, 1.75, "4  MANUAL", "Operator angle\nwithin ±55°", "#faf5ff", "#7e22ce")
     arrow(right, (3.0, 2.35), (3.8, 2.35), color="#475569"); arrow(right, (3.8, 1.85), (3.0, 1.85), color="#475569")
     arrow(right, (6.2, 2.35), (7.0, 2.35), color="#475569"); arrow(right, (7.0, 1.85), (6.2, 1.85), color="#475569")

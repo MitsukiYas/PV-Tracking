@@ -33,13 +33,13 @@
   },
   "ft04": {
     "trials": 10,
-    "response_median_ms": 22.7,
-    "response_worst_ms": 45.9,
+    "response_median_ms": 28.1,
+    "response_worst_ms": 43.1,
     "passed": true
   },
   "ft05": {
     "plant_heartbeat_fault_s": 3.0,
-    "scada_warning_s": 5.55,
+    "scada_warning_s": 5.9,
     "state_without_scada": 2,
     "stow_start_deg": 37.51,
     "stow_end_deg": -0.25,
@@ -128,8 +128,8 @@
     "opposite_switch_stops": true,
     "mid_travel_switch_reject_code": 7,
     "passed": true,
-    "scada_loss_stop_s": 5.65,
-    "scada_loss_stop_deg": 59.55,
+    "scada_loss_stop_s": 5.7,
+    "scada_loss_stop_deg": 59.54,
     "scada_loss_stops": true
   },
   "ft10": {
@@ -145,7 +145,7 @@
   },
   "scada_record": {
     "minutes": 3.7,
-    "trend_rows": 285,
+    "trend_rows": 283,
     "alarm_records": 19,
     "records_per_alarm": {
       "ALM_01_OVERCURRENT": 3,

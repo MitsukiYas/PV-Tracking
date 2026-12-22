@@ -1,6 +1,6 @@
 classdef OpenPLCPlantBridge < matlab.System
     % OpenPLCPlantBridge  Closed-loop SiL Modbus TCP bridge for solar_tracker_sil.slx
-    % Implements docs/variable_map.md (%MW0..%MW8 Plant->PLC, %MW20..%MW36 PLC->Plant).
+    % Implements docs/variable_map.md (%MW0..%MW9 Plant->PLC, %MW20..%MW36 PLC->Plant).
     % Uses MATLAB Industrial Communication Toolbox modbus('tcpip', ...).
 
     properties (Nontunable)
@@ -36,7 +36,7 @@ classdef OpenPLCPlantBridge < matlab.System
                 for k = 1:4
                     obj.HbCount = mod(obj.HbCount, 29999) + 1;
                     write(obj.MbClient, 'holdingregs', 1, ...
-                        [round(th0*100), 20, 100, 0, dmin, double(obj.DaySel), 1, double(obj.HbCount), double(obj.SlopeMode)], 'int16');
+                        [round(th0*100), 20, 100, 0, dmin, double(obj.DaySel), 1, double(obj.HbCount), double(obj.SlopeMode), 0], 'int16');
                     pause(0.08);
                 end
                 rx = read(obj.MbClient, 'holdingregs', 21, 8, 'int16');
@@ -65,9 +65,10 @@ classdef OpenPLCPlantBridge < matlab.System
                 obj.HbCount = mod(obj.HbCount, 29999) + 1;
             end
 
-            % Pack Plant -> PLC registers (%MW0..%MW8 -> 1-based addresses 1..9)
+            % Pack Plant -> PLC registers (%MW0..%MW9 -> 1-based addresses 1..10)
             lim_bits = double(lim_east > 0.5) + 2.0 * double(lim_west > 0.5);
-            dmin = mod(round(obj.SimMin * 10.0), 14400);
+            ds   = floor(obj.SimMin * 600.0 + 1e-6);   % clock in 0.1 s
+            dmin = mod(floor(ds / 60), 14400);
             tx = [ ...
                 round(incl_deg * 100.0), ...
                 round(wind_ms * 10.0), ...
@@ -77,7 +78,8 @@ classdef OpenPLCPlantBridge < matlab.System
                 double(obj.DaySel), ...
                 double(obj.AccelX), ...
                 double(obj.HbCount), ...
-                double(obj.SlopeMode) ...
+                double(obj.SlopeMode), ...
+                mod(ds, 60) ...
             ];
             write(obj.MbClient, 'holdingregs', 1, tx, 'int16');
 

@@ -13,7 +13,7 @@ import numpy as np
 from pymodbus.client import ModbusTcpClient
 
 SCAN_S = 0.05
-DEFAULT_SETTINGS = [0, 120, 140, 110, 180, 600]  # stow, start threshold, wind entry, exit, gust, wait
+DEFAULT_SETTINGS = [0, 105, 140, 110, 180, 600]  # stow, start threshold, wind entry, exit, gust, wait
 
 
 def _u16(v: int) -> int:
@@ -184,7 +184,7 @@ class Plc:
             "cfg_status": r[17],
         }
 
-    def settings(self, stow=0, start=120, enter=140, leave=110, gust=180, wait=600) -> None:
+    def settings(self, stow=0, start=105, enter=140, leave=110, gust=180, wait=600) -> None:
         self.mb.write_registers(14, [_u16(v) for v in (stow, start, enter, leave, gust, wait)])
 
     def send(self, code: int, setpoint_deg: float | None = None) -> int:
@@ -239,9 +239,10 @@ class Loop:
         if self.on:
             self.heartbeat = self.heartbeat % 29000 + 1
         scan0 = self.rx["scan"]
+        clock_ds = int(self.t_min * 600.0 + 1e-6)  # 0.1 s
         self.plc.mb.write_registers(0, [_u16(round(incl * 100)), _u16(round(wind * 10)), _u16(round(curr * 100)),
-                                        self._limit_bits(), int(self.t_min * 10) % 14400, self.day, self.accel,
-                                        self.heartbeat, self.slope])
+                                        self._limit_bits(), clock_ds // 60 % 14400, self.day, self.accel,
+                                        self.heartbeat, self.slope, clock_ds % 60])
         while True:
             time.sleep(0.003)
             rx = self.plc.read()

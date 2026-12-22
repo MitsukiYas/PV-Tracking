@@ -18,6 +18,7 @@ PROGRAM main
     plant_sim_accel_x   AT %MW6  : INT; (* 1..120 simulation acceleration       *)
     plant_heartbeat     AT %MW7  : INT; (* Simulink alive counter               *)
     plant_slope_mode    AT %MW8  : INT; (* 0=Flat(0 deg), 1=Sloped(+10 deg)     *)
+    plant_sim_time_ds   AT %MW9  : INT; (* 0.1 s inside the 0.1 min of %MW4, 0..59 *)
 
     (* --- Block 2: SCADA -> PLC (FUXA writes ONLY) --- *)
     scada_cmd_code       AT %MW10 : INT; (* 1=AUTO,2=MAN,3=GOTO,4=STOP,5=W_ON,6=W_OFF,7=RST,8=ACK,9=LIM_ESC *)
@@ -25,7 +26,7 @@ PROGRAM main
     scada_manual_sp_cdeg AT %MW12 : INT; (* 0.01 deg, validated +-5500           *)
     scada_heartbeat      AT %MW13 : INT; (* SCADA alive counter                  *)
     cfg_stow_angle_cdeg  AT %MW14 : INT; (* 0.01 deg, default 0                  *)
-    cfg_deadband_cdeg    AT %MW15 : INT; (* 0.01 deg, 110..150, default 120      *)
+    cfg_deadband_cdeg    AT %MW15 : INT; (* 0.01 deg, 103..110, default 105      *)
     cfg_wind_enter_dms   AT %MW16 : INT; (* 0.1 m/s, default 140 (14.0 m/s)      *)
     cfg_wind_exit_dms    AT %MW17 : INT; (* 0.1 m/s, default 110 (11.0 m/s)      *)
     cfg_wind_gust_dms    AT %MW18 : INT; (* 0.1 m/s, default 180 (18.0 m/s)      *)
@@ -58,11 +59,11 @@ PROGRAM main
 
     (* Effective validated config parameters *)
     eff_stow_cdeg       : INT := 0;
-    eff_db_enter_cdeg   : INT := 120;
-    eff_lead_cdeg       : INT := 65;   (* TRACKING stop, ahead of the target *)
+    eff_db_enter_cdeg   : INT := 105;
+    eff_lead_cdeg       : INT := 50;   (* TRACKING stop, ahead of the target *)
     tgt_ref_cdeg        : INT := 0;    (* Furthest target since the last stop, in the last direction *)
     row_is_ahead        : BOOL := FALSE;
-    db_enter_now_cdeg   : INT := 120;
+    db_enter_now_cdeg   : INT := 105;
     cfg_status          : INT := 0;    (* 0 = settings in use, 1..6 = first setting out of range *)
     eff_db_exit_cdeg    : INT := 15;
     eff_wind_enter_dms  : INT := 140;
@@ -152,7 +153,7 @@ PROGRAM main
     dmin_clamped        : INT := 0;
     min_idx0            : INT := 0;
     min_idx1            : INT := 0;
-    frac_tenth          : INT := 0;
+    frac_ds             : INT := 0;
     v0                  : INT := 0;
     v1                  : INT := 0;
     table_target_cdeg   : INT := 0;
@@ -941,16 +942,17 @@ PROGRAM main
     eff_stow_cdeg := cfg_stow_angle_cdeg;
   END_IF;
 
-  (* Start threshold in TRACKING: 1.10..1.50 deg. Below it the motor gets close to 120 starts/day (REQ-04).
-     The stop lead scales with the threshold (0.65 deg at 1.20 deg). *)
+  (* Start threshold in TRACKING: 1.03..1.10 deg. Below it the motor can pass 120 starts/day (REQ-04). Above it,
+     an inclinometer error of 0.3 deg takes the row more than 1.5 deg from the target (REQ-02).
+     The stop lead scales with the threshold (0.50 deg at 1.05 deg). *)
   cfg_status := 0;
-  IF (cfg_deadband_cdeg >= 110) AND (cfg_deadband_cdeg <= 150) THEN
+  IF (cfg_deadband_cdeg >= 103) AND (cfg_deadband_cdeg <= 110) THEN
     eff_db_enter_cdeg := cfg_deadband_cdeg;
   ELSE
-    eff_db_enter_cdeg := 120;
+    eff_db_enter_cdeg := 105;
     IF cfg_deadband_cdeg <> 0 THEN cfg_status := 2; END_IF;
   END_IF;
-  eff_lead_cdeg := (eff_db_enter_cdeg * 13) / 24;
+  eff_lead_cdeg := (eff_db_enter_cdeg * 10) / 21;
   eff_db_exit_cdeg := 15; (* 0.15 deg centered stop for MANUAL / NIGHT / WIND_PROTECTION *)
 
   (* Wind settings can only make the protection stricter than REQ-07 / REQ-08, never weaker *)
@@ -1064,7 +1066,11 @@ PROGRAM main
   is_day := (dmin_clamped >= sunrise_dmin[day_idx]) AND (dmin_clamped <= sunset_dmin[day_idx]);
 
   min_idx0   := dmin_clamped / 10;
-  frac_tenth := dmin_clamped MOD 10;
+  frac_ds    := (dmin_clamped MOD 10) * 60;
+  (* Seconds: without them the target of a fast morning moves in jumps of 0.29 deg, one every 6 s *)
+  IF (plant_sim_time_ds >= 0) AND (plant_sim_time_ds <= 59) THEN
+    frac_ds := frac_ds + plant_sim_time_ds;
+  END_IF;
   min_idx1   := min_idx0 + 1;
   IF min_idx1 >= 1440 THEN
     min_idx1 := 1439;
@@ -1087,7 +1093,7 @@ PROGRAM main
     END_CASE;
   END_IF;
 
-  table_target_cdeg := v0 + ((v1 - v0) * frac_tenth) / 10;
+  table_target_cdeg := v0 + DINT_TO_INT((INT_TO_DINT(v1 - v0) * INT_TO_DINT(frac_ds)) / 600);
   IF table_target_cdeg < -5500 THEN table_target_cdeg := -5500; END_IF;
   IF table_target_cdeg >  5500 THEN table_target_cdeg :=  5500; END_IF;
   plc_table_target_cdeg := table_target_cdeg;
@@ -1459,13 +1465,13 @@ PROGRAM main
     (* 0.80 deg outside TRACKING, so night and wind stow stay within +-1.0 deg (REQ-06, REQ-07) *)
     IF cur_state = 2 THEN db_enter_now_cdeg := eff_db_enter_cdeg; ELSE db_enter_now_cdeg := 80; END_IF;
 
-    (* TRACKING: the row stops about 0.9 deg ahead of the target. Near horizontal, gravity changes side and
-       the stopped row slides 0.40 deg more across the backlash: 1.3 deg ahead, beyond the start threshold.
-       Reversing would start a cycle, so wait while the target keeps coming (up to 1.60 deg ahead). *)
+    (* TRACKING: the row stops about 0.75 deg ahead of the target. Near horizontal, gravity changes side and
+       the stopped row slides up to 0.40 deg more across the backlash: 1.15 deg ahead, beyond the start threshold.
+       Reversing would start a cycle, so wait while the target keeps coming (up to 1.30 deg ahead). *)
     IF ((last_move_dir = 1) AND (plc_target_cdeg > tgt_ref_cdeg)) OR ((last_move_dir = -1) AND (plc_target_cdeg < tgt_ref_cdeg)) THEN
       tgt_ref_cdeg := plc_target_cdeg;
     END_IF;
-    row_is_ahead := (cur_state = 2) AND (abs_err_cdeg < 160) AND (plc_target_cdeg = tgt_ref_cdeg)
+    row_is_ahead := (cur_state = 2) AND (abs_err_cdeg < 130) AND (plc_target_cdeg = tgt_ref_cdeg)
                     AND (((last_move_dir = 1) AND (err_cdeg < 0)) OR ((last_move_dir = -1) AND (err_cdeg > 0)));
     IF NOT motor_active THEN
       IF (NOT row_is_ahead) AND (abs_err_cdeg >= db_enter_now_cdeg) AND (rev_pause_ms = 0) THEN
@@ -1491,8 +1497,8 @@ PROGRAM main
         END_IF;
       END_IF;
     ELSE
-      (* In TRACKING, stop ahead of the target: 0.65 deg plus about 0.27 deg of sensor lag, filter and ramp.
-         Each move covers about 2.1 deg. In NIGHT / WIND_PROTECTION / MANUAL, stop within +-0.15 deg. *)
+      (* In TRACKING, stop ahead of the target: 0.50 deg plus about 0.25 deg of sensor lag, filter and ramp.
+         Each move covers about 1.8 deg. In NIGHT / WIND_PROTECTION / MANUAL, stop within +-0.15 deg. *)
       IF cur_state = 2 THEN
         IF (motor_dir = 1) AND ((plc_incl_filt_cdeg >= plc_target_cdeg + eff_lead_cdeg) OR (plc_incl_filt_cdeg >= 5485)) THEN
           motor_active := FALSE;

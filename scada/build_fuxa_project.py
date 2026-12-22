@@ -375,7 +375,7 @@ await globalThis.trackerCmdQueue;
     cfg_ranges = [
         {"type": "step", "min": 0, "max": 0, "text": "All settings in use", "color": "#475569"},
         {"type": "step", "min": 1, "max": 1, "text": "Stow angle out of range: limited to ±30°", "color": "#dc2626"},
-        {"type": "step", "min": 2, "max": 2, "text": "Deadband out of range: using 1.20°", "color": "#dc2626"},
+        {"type": "step", "min": 2, "max": 2, "text": "Deadband out of range: using 1.05°", "color": "#dc2626"},
         {"type": "step", "min": 3, "max": 3, "text": "Wind entry out of range: using 14 m/s", "color": "#dc2626"},
         {"type": "step", "min": 4, "max": 4, "text": "Wind exit out of range: using 11 m/s", "color": "#dc2626"},
         {"type": "step", "min": 5, "max": 5, "text": "Gust limit out of range: using 18 m/s", "color": "#dc2626"},
@@ -572,7 +572,7 @@ await globalThis.trackerCmdQueue;
   <text x="674" y="156" fill="#334155" font-family="Segoe UI,Arial" font-size="13">Stow Angle [deg] (default 0.0):</text>
   {_svg_input("v2_cfg_stow", 980, 134, 130, 34)}
 
-  <text x="674" y="200" fill="#334155" font-family="Segoe UI,Arial" font-size="13">Control Deadband [deg] (1.10 to 1.50):</text>
+  <text x="674" y="200" fill="#334155" font-family="Segoe UI,Arial" font-size="13">Control Deadband [deg] (1.03 to 1.10):</text>
   {_svg_input("v2_cfg_db", 980, 178, 130, 34)}
 
   <text x="674" y="244" fill="#334155" font-family="Segoe UI,Arial" font-size="13">Wind Stow Entry [m/s] (8 to 14):</text>
@@ -614,7 +614,7 @@ await globalThis.trackerCmdQueue;
         **_text_items("v2_cfgst", "plc_cfg_status", "t_plc_cfg_status", cfg_ranges),
         "v2_in_sp":      _input_item("v2_in_sp",    "scada_manual_sp_deg", "t_scada_manual_sp", -90, 90),
         "v2_cfg_stow":   _input_item("v2_cfg_stow", "cfg_stow_angle_deg",  "t_cfg_stow", -30, 30),
-        "v2_cfg_db":     _input_item("v2_cfg_db",   "cfg_deadband_deg",    "t_cfg_deadband", 1.1, 1.5),
+        "v2_cfg_db":     _input_item("v2_cfg_db",   "cfg_deadband_deg",    "t_cfg_deadband", 1.03, 1.1),
         "v2_cfg_we":     _input_item("v2_cfg_we",   "cfg_wind_enter_ms",   "t_cfg_wind_enter", 8, 14),
         "v2_cfg_wx":     _input_item("v2_cfg_wx",   "cfg_wind_exit_ms",    "t_cfg_wind_exit", 5, 11),
         "v2_cfg_wg":     _input_item("v2_cfg_wg",   "cfg_wind_gust_ms",    "t_cfg_wind_gust", 8, 18),

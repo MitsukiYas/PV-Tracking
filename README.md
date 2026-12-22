@@ -19,9 +19,9 @@ The site is hypothetical: the climate of Yura (Arequipa, Peru) with an assumed 1
 | Shade between rows with the ideal angle, slope-aware vs flat backtracking | 0 vs 667 hours per year | [energy analysis](docs/real_plant_comparison.md) |
 | Annual energy vs a fixed structure, net of its own consumption | +19.3% (+16.4% with another way of estimating the direct light) | [energy analysis](docs/real_plant_comparison.md) |
 | Annual energy vs flat backtracking | +3.9% (+1.4% to +7.3%, depending on the shading model) | [energy analysis](docs/real_plant_comparison.md) |
-| Tracking error over 24 h, after the sunrise move (5 runs on 4 dates) | 0.61–0.70° RMS (limit 1.0°) | [normal tests](tests/normal_tests.md) |
-| Maximum tracking error in those runs | 1.46° (limit 1.5°, small margin) | [normal tests](tests/normal_tests.md) |
-| Motor starts | 91–97 per day (limit 120) | [normal tests](tests/normal_tests.md) |
+| Tracking error over 24 h, after the sunrise move (5 runs on 4 dates) | 0.53° RMS (limit 1.0°) | [normal tests](tests/normal_tests.md) |
+| Maximum tracking error in those runs | 1.27°, or 1.49° with the inclinometer 0.3° off (limit 1.5°) | [normal tests](tests/normal_tests.md) |
+| Motor starts | 107–115 per day (limit 120) | [normal tests](tests/normal_tests.md) |
 | Stow from 55° against 19 m/s wind | 120 s (limit 130 s) | [fault tests](tests/fault_tests.md) |
 | Stow with the SCADA stopped | from 38° to 0° in 80 s | [fault tests](tests/fault_tests.md) |
 | Fault scenarios | 10 of 10 pass | [fault tests](tests/fault_tests.md) |
@@ -29,7 +29,7 @@ The site is hypothetical: the climate of Yura (Arequipa, Peru) with an assumed 1
 
 ### Requirements that are not fully met
 
-- **Accelerated Simulink runs (0.5°):** at 5× they differ from the 1× run by 0.63° RMS, so Simulink should only be used with the PLC at 1×. Even that run took 30% longer than real time. The 24-hour tests use the Python runner, which was checked separately (0.09°).
+- **Accelerated Simulink runs (0.5°):** at 10× they differ from the 1× run by 0.96° RMS and the motor hunts. At 5× the last run was inside the limit (0.43°) and the one before was not (0.63°), so Simulink should only be used with the PLC at 1×. Even that run took 30% longer than real time. The 24-hour tests use the Python runner, which was checked separately (0.06°).
 
 Details are in the [normal test report](tests/normal_tests.md).
 
@@ -48,7 +48,7 @@ flowchart LR
 
 - **PLC:** OpenPLC Runtime v4, Structured Text, 50 ms scan. All the protections live here, so the tracker stays protected if the SCADA goes down. Priority is fault, then wind, then everything else; [the reasons are written down](docs/plc_design.md#why-a-fault-has-priority-over-wind).
 - **Tracker model:** 24 V motor, self-locking worm gear with 0.40° backlash, a row of 28 modules, wind load, sensors with noise, and faults that can be switched on.
-- **Which model each test uses:** the 24-hour and fault tests run a Python version of the Simulink model. The reason is time: connected to the PLC, Simulink would need about 31 hours for one simulated day, and running it faster gives invalid results. The Python version takes about 14 minutes. Both give the same motion within 0.002° RMS ([parity test](tests/test_plant_parity.py)). Only test NT-04 connects Simulink itself to the PLC.
+- **Which model each test uses:** the 24-hour and fault tests run a Python version of the Simulink model. The reason is time: connected to the PLC, Simulink would need about 31 hours for one simulated day, and running it faster gives invalid results. The Python version takes about 21 minutes. Both give the same motion within 0.002° RMS ([parity test](tests/test_plant_parity.py)). Only test NT-04 connects Simulink itself to the PLC.
 - **Communication:** Modbus TCP, with one writer per register ([variable map](docs/variable_map.md)).
 
 ## Limitations
@@ -57,7 +57,7 @@ flowchart LR
 - The wind load is quasi-static. Real trackers can become unstable in wind at low tilt, so 0° is not necessarily the safest position.
 - The PLC does not detect an anemometer stuck near zero or reading low, and it cannot see a jam while the motor is off. A restart forgets the operator stow ([details](docs/plc_design.md#4-fault-and-wind-diagnostics-what-they-see-and-what-they-miss)).
 - The PLC holds tables for four days of the year, not the full year. At the end of morning backtracking the target is up to 4° from the ideal angle for a few minutes, because its speed is limited.
-- The control stops the row slightly ahead of its target, so the moving row has some shade: about 50 minutes per day on the slope. The energy figures do not include it. On a clear day it costs 1.2% to 1.7% with half-cut modules ([details](tests/normal_tests.md#shade-on-the-row-as-it-really-moves)).
+- The control stops the row slightly ahead of its target, so the moving row has some shade: about 50 minutes per day on the slope. The energy figures do not include it. On a clear day it costs 1.2% to 1.6% with half-cut modules ([details](tests/normal_tests.md#shade-on-the-row-as-it-really-moves)).
 - The real-plant comparison covers midday tracking only. That plant does not backtrack, so it says nothing about the slope algorithm.
 - Modbus TCP has no password or encryption. The containers listen only on `127.0.0.1`; do not expose them to a network.
 
